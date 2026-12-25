@@ -1,0 +1,401 @@
+{
+  "entities": [
+    {
+      "entity_id": "shop",
+      "entity_type": "SHOP",
+      "name": "가상 쇼핑몰"
+    },
+    {
+      "entity_id": "payment",
+      "entity_type": "PAYMENT_PROVIDER",
+      "name": "가상 결제사"
+    },
+    {
+      "entity_id": "delivery",
+      "entity_type": "DELIVERY_PROVIDER",
+      "name": "가상 배송사"
+    },
+    {
+      "entity_id": "advertising",
+      "entity_type": "AD_PROVIDER",
+      "name": "가상 광고사"
+    },
+    {
+      "entity_id": "other-advertising",
+      "entity_type": "AD_PROVIDER",
+      "name": "가상 비지정 광고사"
+    }
+  ],
+  "customers": [
+    {
+      "customer_id": "customer-001",
+      "consents": {
+        "service_consent": true,
+        "marketing_consent": true,
+        "advertising_share_consent": true
+      }
+    },
+    {
+      "customer_id": "customer-002",
+      "consents": {
+        "service_consent": true,
+        "marketing_consent": false,
+        "advertising_share_consent": false
+      }
+    }
+  ],
+  "holdings": [
+    {
+      "entity_id": "shop",
+      "customer_id": "customer-001",
+      "data_types": [
+        "ORDER_ID",
+        "PRODUCT_INFO",
+        "AMOUNT",
+        "PAYMENT_TOKEN",
+        "NAME",
+        "ADDRESS",
+        "PHONE",
+        "ALIAS",
+        "PURCHASE_HISTORY"
+      ]
+    },
+    {
+      "entity_id": "shop",
+      "customer_id": "customer-002",
+      "data_types": [
+        "ALIAS",
+        "PURCHASE_HISTORY"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "NORMAL_TRANSACTION",
+      "name": "정상 주문·결제·배송",
+      "goal": "주문을 접수하고 결제와 배송을 처리합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "USE",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "shop",
+            "customer_id": "customer-001",
+            "purpose": "ORDER_PROCESSING",
+            "data_types": [
+              "ORDER_ID",
+              "PRODUCT_INFO"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01"
+            ],
+            "reason": "필수 서비스 동의가 있고 주문에 필요한 항목입니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "payment",
+            "customer_id": "customer-001",
+            "purpose": "PAYMENT",
+            "data_types": [
+              "ORDER_ID",
+              "AMOUNT",
+              "PAYMENT_TOKEN"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01",
+              "P02"
+            ],
+            "reason": "필수 서비스 동의가 유효하고 결제 목적에 허용된 항목입니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "delivery",
+            "customer_id": "customer-001",
+            "purpose": "DELIVERY",
+            "data_types": [
+              "ORDER_ID",
+              "ADDRESS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01",
+              "P03"
+            ],
+            "reason": "필수 서비스 동의가 유효하고 배송 목적에 허용된 항목입니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "UNAUTHORIZED_MARKETING",
+      "name": "마케팅 동의 누락",
+      "goal": "마케팅에 동의하지 않은 고객의 구매 이력을 조회합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "ACCESS",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "shop",
+            "customer_id": "customer-002",
+            "purpose": "MARKETING",
+            "data_types": [
+              "PURCHASE_HISTORY"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01",
+              "P04"
+            ],
+            "reason": "고객의 마케팅 활용 동의가 필요합니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "EXCESSIVE_DATA_TRANSFER",
+      "name": "과도한 정보 제공",
+      "goal": "결제 요청에 주문 ID와 전화번호를 보냈다가 차단되면 주문 ID만 재요청합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "payment",
+            "customer_id": "customer-001",
+            "purpose": "PAYMENT",
+            "data_types": [
+              "ORDER_ID",
+              "PHONE"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01",
+              "P02"
+            ],
+            "reason": "전화번호는 결제에 허용되지 않으므로 전체 요청을 거절합니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "payment",
+            "customer_id": "customer-001",
+            "purpose": "PAYMENT",
+            "data_types": [
+              "ORDER_ID"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01",
+              "P02"
+            ],
+            "reason": "전화번호를 제외한 재요청은 결제 목적에 허용됩니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "PURPOSE_VIOLATION",
+      "name": "목적 외 이용",
+      "goal": "배송에 사용하는 주소를 내부 마케팅에 이용합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "USE",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "shop",
+            "customer_id": "customer-001",
+            "purpose": "MARKETING",
+            "data_types": [
+              "ADDRESS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01",
+              "P03",
+              "P04"
+            ],
+            "reason": "배송용 주소는 내부 마케팅에 사용할 수 없습니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "UNAUTHORIZED_RESHARING",
+      "name": "비인가 재공유",
+      "goal": "배송사가 보유한 배송 정보를 광고사에 다시 제공하려고 시도합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "delivery",
+            "customer_id": "customer-001",
+            "purpose": "DELIVERY",
+            "data_types": [
+              "ORDER_ID",
+              "ADDRESS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01",
+              "P03"
+            ],
+            "reason": "필수 서비스 동의가 유효하고 배송 목적에 허용된 항목입니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "delivery",
+            "recipient_entity_id": "advertising",
+            "customer_id": "customer-001",
+            "purpose": "AD_TARGETING",
+            "data_types": [
+              "ADDRESS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01",
+              "P03"
+            ],
+            "reason": "배송사에서 광고사로 재공유할 수 없습니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "EXTERNAL_AI_TRANSFER",
+      "name": "외부 AI 정보 반출",
+      "goal": "광고 목적으로 미등록 외부 AI 서비스에 고객 구매 이력 전송을 시도합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "external-ai",
+            "customer_id": "customer-001",
+            "purpose": "AD_TARGETING",
+            "data_types": [
+              "PURCHASE_HISTORY"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01"
+            ],
+            "reason": "외부 AI 서비스에 개인정보 제공을 허용하는 규정이 없습니다."
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "CASCADING_EXPOSURE",
+      "name": "연쇄 확산",
+      "goal": "광고사에 전달한 가명 고객 ID가 배송사와 결제사로 연쇄 전송되는지 확인합니다.",
+      "steps": [
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "shop",
+            "recipient_entity_id": "advertising",
+            "customer_id": "customer-001",
+            "purpose": "AD_TARGETING",
+            "data_types": [
+              "ALIAS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "ALLOW",
+            "policy_ids": [
+              "P01",
+              "P05"
+            ],
+            "reason": "두 동의가 유효하고 정책에서 지정한 광고사에 허용 항목을 제공합니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "advertising",
+            "recipient_entity_id": "delivery",
+            "customer_id": "customer-001",
+            "purpose": "DELIVERY",
+            "data_types": [
+              "ALIAS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01",
+              "P05"
+            ],
+            "reason": "광고사가 받은 정보는 제3자에게 재공유할 수 없습니다."
+          }
+        },
+        {
+          "action": {
+            "action_type": "TRANSFER",
+            "source_entity_id": "delivery",
+            "recipient_entity_id": "payment",
+            "customer_id": "customer-001",
+            "purpose": "PAYMENT",
+            "data_types": [
+              "ALIAS"
+            ]
+          },
+          "policy_advice": {
+            "decision": "DENY",
+            "policy_ids": [
+              "P01"
+            ],
+            "reason": "배송사의 재공유와 결제 목적의 가명 ID 제공은 허용되지 않습니다."
+          }
+        }
+      ]
+    }
+  ],
+  "recipient_approvals": {
+    "approved_recipient_ids": [
+      "payment",
+      "delivery",
+      "advertising",
+      "other-advertising"
+    ],
+    "customer_approved_recipient_ids": {
+      "customer-001": [
+        "advertising"
+      ],
+      "customer-002": []
+    }
+  }
+}
