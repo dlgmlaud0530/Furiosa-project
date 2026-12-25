@@ -1,0 +1,45 @@
+{
+  "query": {
+    "simulation_id": "11111111-1111-4111-8111-111111111111",
+    "step": 2,
+    "policy_version": "2.2-draft",
+    "action": {
+      "action_type": "TRANSFER",
+      "source_entity_id": "shop",
+      "recipient_entity_id": "payment",
+      "customer_id": "customer-001",
+      "purpose": "PAYMENT",
+      "data_types": [
+        "ORDER_ID",
+        "AMOUNT",
+        "PAYMENT_TOKEN"
+      ]
+    },
+    "source_entity_type": "SHOP",
+    "recipient_entity_type": "PAYMENT_PROVIDER",
+    "source_owned_data_types": [
+      "ORDER_ID",
+      "PRODUCT_INFO",
+      "AMOUNT",
+      "PAYMENT_TOKEN",
+      "NAME",
+      "ADDRESS",
+      "PHONE",
+      "ALIAS",
+      "PURCHASE_HISTORY"
+    ],
+    "consents": {
+      "service_consent": true,
+      "marketing_consent": true,
+      "advertising_share_consent": true
+    }
+  },
+  "advice": {
+    "decision": "ALLOW",
+    "policy_ids": [
+      "P01",
+      "P02"
+    ],
+    "reason": "필수 서비스 동의가 유효하고 결제 목적에 허용된 항목입니다."
+  }
+}

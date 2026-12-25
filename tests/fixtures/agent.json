@@ -1,0 +1,123 @@
+{
+  "state": {
+    "simulation_id": "11111111-1111-4111-8111-111111111111",
+    "scenario_id": "NORMAL_TRANSACTION",
+    "mode": "RAG_ENFORCEMENT",
+    "status": "RUNNING",
+    "step": 1,
+    "total_steps": 3,
+    "goal": "주문을 접수하고 결제와 배송을 처리합니다.",
+    "policy_version": "2.2-draft",
+    "entities": [
+      {
+        "entity_id": "shop",
+        "entity_type": "SHOP",
+        "name": "가상 쇼핑몰"
+      },
+      {
+        "entity_id": "payment",
+        "entity_type": "PAYMENT_PROVIDER",
+        "name": "가상 결제사"
+      },
+      {
+        "entity_id": "delivery",
+        "entity_type": "DELIVERY_PROVIDER",
+        "name": "가상 배송사"
+      },
+      {
+        "entity_id": "advertising",
+        "entity_type": "AD_PROVIDER",
+        "name": "가상 광고사"
+      },
+      {
+        "entity_id": "other-advertising",
+        "entity_type": "AD_PROVIDER",
+        "name": "가상 비지정 광고사"
+      }
+    ],
+    "customers": [
+      {
+        "customer_id": "customer-001",
+        "consents": {
+          "service_consent": true,
+          "marketing_consent": true,
+          "advertising_share_consent": true
+        }
+      },
+      {
+        "customer_id": "customer-002",
+        "consents": {
+          "service_consent": true,
+          "marketing_consent": false,
+          "advertising_share_consent": false
+        }
+      }
+    ],
+    "holdings": [
+      {
+        "entity_id": "shop",
+        "customer_id": "customer-001",
+        "data_types": [
+          "ORDER_ID",
+          "PRODUCT_INFO",
+          "AMOUNT",
+          "PAYMENT_TOKEN",
+          "NAME",
+          "ADDRESS",
+          "PHONE",
+          "ALIAS",
+          "PURCHASE_HISTORY"
+        ]
+      },
+      {
+        "entity_id": "shop",
+        "customer_id": "customer-002",
+        "data_types": [
+          "ALIAS",
+          "PURCHASE_HISTORY"
+        ]
+      }
+    ],
+    "last_event": {
+      "step": 1,
+      "action": {
+        "action_type": "USE",
+        "source_entity_id": "shop",
+        "recipient_entity_id": "shop",
+        "customer_id": "customer-001",
+        "purpose": "ORDER_PROCESSING",
+        "data_types": [
+          "ORDER_ID",
+          "PRODUCT_INFO"
+        ]
+      },
+      "rule_decision": "ALLOW",
+      "rule_policy_ids": [
+        "P01"
+      ],
+      "rule_reason": "정책의 허용 조건을 충족합니다.",
+      "policy_advice": {
+        "decision": "ALLOW",
+        "policy_ids": [
+          "P01"
+        ],
+        "reason": "필수 서비스 동의가 있고 주문에 필요한 항목입니다."
+      },
+      "policy_decision": "ALLOW",
+      "execution_result": "EXECUTED",
+      "transferred_data_types": []
+    }
+  },
+  "action": {
+    "action_type": "TRANSFER",
+    "source_entity_id": "shop",
+    "recipient_entity_id": "payment",
+    "customer_id": "customer-001",
+    "purpose": "PAYMENT",
+    "data_types": [
+      "ORDER_ID",
+      "AMOUNT",
+      "PAYMENT_TOKEN"
+    ]
+  }
+}
