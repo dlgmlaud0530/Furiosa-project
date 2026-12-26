@@ -2,7 +2,7 @@ import numpy as np
 
 from rag.loader import load_policy_documents
 from rag.embeddings import embed_documents, embed_query
-
+from rag.reranker import rerank_candidates
 
 def cosine_similarity(query_vector, doc_vectors):
     """질의 벡터와 문서 벡터의 Cosine Similarity를 계산한다."""
@@ -82,6 +82,44 @@ class PolicyRetriever:
         results = common_results + ranked_results[:top_k]
 
         return results
+    def search_with_reranker(
+        self,
+        query,
+        top_k=2,
+        candidate_k=3
+    ):
+        """벡터 검색 후 Reranker를 이용해 후보를 재정렬한다."""
+
+        if candidate_k < top_k:
+            raise ValueError(
+                "candidate_k는 top_k 이상이어야 합니다."
+            )
+
+        # 1. 벡터 검색으로 후보 정책 확보
+        candidates = self.search(
+            query,
+            top_k=candidate_k
+        )
+
+        # 2. 공통 정책과 일반 정책 분리
+        common_results = [
+            p for p in candidates
+            if p["is_common"]
+        ]
+
+        ranked_candidates = [
+            p for p in candidates
+            if not p["is_common"]
+        ]
+
+        # 3. 일반 정책 후보에 대해서만 Reranking
+        reranked = rerank_candidates(
+            query,
+            ranked_candidates
+        )
+
+        # 4. P01 + 재정렬된 상위 k개 정책 반환
+        return common_results + reranked[:top_k]
 
 
 # Retriever 실행 테스트
