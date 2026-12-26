@@ -370,4 +370,165 @@ def test_initialization_failure(
 
     assert advice.decision == Decision.REVIEW
 
-  
+# --------------------------------------------------
+# 11. Reranker 응답 매핑 및 순위 변경 검사
+# --------------------------------------------------
+
+def test_reranker_response_mapping(monkeypatch):
+
+    from rag.reranker import rerank_candidates
+
+    candidates = [
+        {
+            "policy_id": "P02",
+            "text": "결제 정책",
+            "score": 0.8
+        },
+        {
+            "policy_id": "P03",
+            "text": "배송 정책",
+            "score": 0.7
+        }
+    ]
+
+    response = {
+        "results": [
+            {"index": 0, "relevance_score": 0.3},
+            {"index": 1, "relevance_score": 0.9}
+        ]
+    }
+
+    monkeypatch.setattr(
+        "rag.reranker.call_api",
+        Mock(return_value=response)
+    )
+
+    results = rerank_candidates(
+        "배송 요청",
+        candidates
+    )
+
+    # Reranking 이후 P03이 1위로 변경
+    assert results[0]["policy_id"] == "P03"
+    assert results[1]["policy_id"] == "P02"
+
+    # 기존 Cosine Similarity는 유지
+    assert results[0]["score"] == 0.7
+    assert results[0]["rerank_score"] == 0.9
+
+
+# --------------------------------------------------
+# 12. Reranker 적용 시 공통 정책 유지 검사
+# --------------------------------------------------
+
+def test_reranker_common_policy(monkeypatch):
+
+    documents = load_policy_documents()
+
+    candidates = [
+        {
+            **policy,
+            "score": 0.8,
+            "is_common": policy["policy_id"] == "P01"
+        }
+        for policy in documents["chunks"]
+        if policy["policy_id"] in [
+            "P01", "P02", "P03", "P04"
+        ]
+    ]
+
+    # API 호출 없이 Retriever 객체 생성
+    retriever = PolicyRetriever.__new__(PolicyRetriever)
+
+    retriever.search = Mock(return_value=candidates)
+
+    # 후보 정책의 순서를 반대로 변경
+    rerank_mock = Mock(
+        side_effect=lambda query, items: list(reversed(items))
+    )
+
+    monkeypatch.setattr(
+        "rag.retriever.rerank_candidates",
+        rerank_mock
+    )
+
+    results = retriever.search_with_reranker(
+        "결제 요청",
+        top_k=2,
+        candidate_k=3
+    )
+
+    assert [
+        p["policy_id"] for p in results
+    ] == ["P01", "P04", "P03"]
+
+    # 최초 검색 후보는 3개
+    retriever.search.assert_called_once_with(
+        "결제 요청",
+        top_k=3
+    )
+
+    # 공통 정책 P01은 재정렬 대상에서 제외
+    rerank_inputs = rerank_mock.call_args.args[1]
+
+    assert len(rerank_inputs) == 3
+
+    assert all(
+        p["policy_id"] != "P01"
+        for p in rerank_inputs
+    )
+
+
+# --------------------------------------------------
+# 13. RAG Evaluator의 Reranker 모드 검사
+# --------------------------------------------------
+
+def test_evaluator_reranking_mode(
+    evaluator,
+    sample_query,
+    monkeypatch
+):
+
+    # 생성자에서 Reranker 활성화
+    rag = RAGPolicyEvaluator(
+        top_k=2,
+        use_reranker=True,
+        candidate_k=3
+    )
+
+    # API 호출 없이 테스트용 Retriever 연결
+    rag.retriever = evaluator.retriever
+
+    rag.retriever.search_with_reranker = Mock(
+        return_value=rag.retriever.search.return_value
+    )
+
+    monkeypatch.setattr(
+        "rag.evaluator.generate_policy_response",
+        Mock(
+            return_value=make_response(
+                "ALLOW",
+                ["P01", "P02"]
+            )
+        )
+    )
+
+    advice = rag.evaluate_policy(sample_query)
+
+    assert advice.decision == Decision.ALLOW, (
+        advice.reason,
+        rag.last_metrics
+    )
+
+    rag.retriever.search_with_reranker.assert_called_once_with(
+        build_search_query(sample_query),
+        top_k=2,
+        candidate_k=3
+    )
+
+    rag.retriever.search.assert_not_called()
+
+    assert (
+        rag.last_metrics["retrieval_mode"]
+        == "reranking"
+    )

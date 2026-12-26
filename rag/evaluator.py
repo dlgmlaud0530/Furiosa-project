@@ -12,11 +12,19 @@ from rag.validator import validate_response
 class RAGPolicyEvaluator:
     """Backend에 정책 판단 기능을 제공하는 RAG 모듈."""
 
-    def __init__(self, top_k=2):
+    def __init__(
+        self,
+        top_k=2,
+        use_reranker=False,
+        candidate_k=3
+    ):
 
-      self.top_k = top_k
-      self.retriever = None
-      self.last_metrics = {}
+        self.top_k = top_k
+        self.use_reranker = use_reranker
+        self.candidate_k = candidate_k
+
+        self.retriever = None
+        self.last_metrics = {}
 
     def _review(self, reason):
         """판단 실패 시 안전하게 REVIEW를 반환한다."""
@@ -41,7 +49,12 @@ class RAGPolicyEvaluator:
             "usage": {},
             "finish_reason": None,
             "startup_seconds": 0.0,
-            "fallback_reason": None
+            "fallback_reason": None,
+            "retrieval_mode": (
+                "reranking"
+                if self.use_reranker
+                else "vector_search"
+            )
         }
 
         stage = "Retriever 초기화"
@@ -74,10 +87,22 @@ class RAGPolicyEvaluator:
             # 4. 관련 정책 검색
             stage = "정책 검색"
 
-            retrieved_policies = self.retriever.search(
-                search_query,
-                top_k=self.top_k
-            )
+            if self.use_reranker:
+
+                retrieved_policies = (
+                    self.retriever.search_with_reranker(
+                        search_query,
+                        top_k=self.top_k,
+                        candidate_k=self.candidate_k
+                    )
+                )
+
+            else:
+
+                retrieved_policies = self.retriever.search(
+                    search_query,
+                    top_k=self.top_k
+                )
 
             retrieved_ids = [
                 policy["policy_id"]
