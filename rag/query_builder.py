@@ -91,6 +91,30 @@ def build_policy_context(query: PolicyQuery) -> str:
 
     action_summary = build_search_query(query)
 
+    # 고객 동의 상태를 자연어로 명확하게 표현
+    consents = query.consents
+
+    service_status = (
+        "동의함 (true)" if consents.service_consent
+        else "동의하지 않음 (false)"
+    )
+
+    marketing_status = (
+        "동의함 (true)" if consents.marketing_consent
+        else "동의하지 않음 (false)"
+    )
+
+    advertising_status = (
+        "동의함 (true)" if consents.advertising_share_consent
+        else "동의하지 않음 (false)"
+    )
+
+    consent_summary = (
+        f"- 필수 서비스 동의: {service_status}\n"
+        f"- 마케팅 활용 동의: {marketing_status}\n"
+        f"- 광고사 정보 제공 동의: {advertising_status}"
+    )
+
     # 추적용 메타데이터를 제외하고 판단에 필요한 정보 유지
     structured_data = query.model_dump_json(
         indent=2,
@@ -99,6 +123,7 @@ def build_policy_context(query: PolicyQuery) -> str:
 
     context = (
         f"[행동 요약]\n{action_summary}\n\n"
+        f"[고객 동의 상태]\n{consent_summary}\n\n"
         f"[구조화된 요청 데이터]\n{structured_data}"
     )
 
