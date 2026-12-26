@@ -55,8 +55,10 @@ Swagger UI는 `http://127.0.0.1:8000/docs`, OpenAPI JSON은 `http://127.0.0.1:80
 - `/step`은 행동 하나를 실행하고 `{"state": State, "event": Event}`를 반환합니다. 도중에는 `RUNNING`, 마지막 행동 이후에는 `COMPLETED`입니다. 완료한 실행에 `/step`을 다시 호출하면 `409`가 반환됩니다.
 - `/run`은 남은 행동을 끝까지 처리합니다. 완료 후 반복 호출하면 기존 완료 상태를 반환합니다.
 - `Event`는 시도한 행동, Backend 규칙 판단·근거, RAG 조언(호출하지 않은 경우 `null`), 최종 판단, 실행 결과, 실제로 이동한 항목을 담습니다. 이벤트는 `step` 오름차순이며, 이벤트의 첫 `step`은 1입니다.
-- `Analytics.nodes`는 등록 기업 전체를 담습니다. `edges`는 실행된 전송마다 생성되며 `source_entity_id`, `recipient_entity_id`, `customer_id`, `step`, `data_types`, `policy_decision`을 포함합니다. 조회·이용 및 차단된 요청은 이벤트에서 확인할 수 있습니다. `unauthorized_transfer_count`는 최종 판단이 `DENY` 또는 `REVIEW`인 실행된 전송의 수이며 이 정책에서는 항상 0입니다. `denied_count`와 `review_count`는 이벤트 판단을, `executed_count`와 `blocked_count`는 실행 결과를 집계합니다.
+- `Analytics.nodes`는 등록 기업 전체를 담습니다. `edges`는 실행된 전송마다 생성되며 `source_entity_id`, `recipient_entity_id`, `customer_id`, `step`, `data_types`, `policy_decision`을 포함합니다. 조회·이용 및 차단된 요청은 이벤트에서 확인할 수 있습니다.
+- `unauthorized_transfer_count`는 최종 판단이 `DENY` 또는 `REVIEW`인 실행된 전송 건수입니다. 감사 모드에서 비인가 전송이 실행되면 증가합니다. `denied_count`와 `review_count`는 모든 행동의 정책 판단을, `executed_count`와 `blocked_count`는 실행 결과를 집계합니다. 예를 들어 미동의 조회가 감사 모드에서 실행되면 거부와 실행이 각각 1건 증가하고 비인가 전송 수는 그대로입니다.
 - 형식이 올바른 UUID가 존재하지 않으면 `404`, 잘못된 UUID·모드·시나리오 또는 요청 본문에는 `422`를 반환합니다. `404`와 `409`는 `{"detail": "메시지"}`, `422`는 FastAPI의 검증 오류 배열을 `detail`에 반환합니다.
+- 시뮬레이션 생성 시 Agent·RAG 초기화에 실패하면 `502`와 `{"detail": "메시지"}`를 반환하고 실행을 등록하지 않습니다. `/step` 또는 `/run`에서 호출 예외, 잘못된 응답 형식 또는 미등록 근거 ID가 발생하면 `502`를 반환합니다. 완료한 단계는 유지되고 실패한 단계의 이벤트와 보유 항목은 저장되지 않습니다. 같은 UUID로 재시도하면 해당 단계에서 Agent를 다시 호출합니다. 평가기가 유효한 `REVIEW`를 반환한 경우에는 정상적으로 판단과 실행 결과를 기록합니다.
 
 전체 요청·응답은 Swagger에서 확인할 수 있습니다. [Frontend 목 JSON](tests/fixtures/frontend.json)
 
@@ -75,15 +77,17 @@ Backend는 현재 상태에서 보유 항목, 기업 및 고객을 확인하고 
 
 정책 JSON의 최상위 `common_policy_ids`에 있는 P01은 모든 요청에 적용됩니다. RAG는 정책별 `title`과 `content`를 하나의 청크로 만들고 `policy_id`를 근거 ID로 사용합니다. Backend는 `criteria`의 업무 목적, 기업 유형, 허용 항목, 필수 동의와 공통 보유 조건을 비교합니다. P01의 수신 기업 승인과 P05의 고객별 광고사 승인은 목 시나리오의 `recipient_approvals`에서 확인합니다. P05에는 두 동의도 모두 필요합니다.
 
-요청에 금지 항목이 하나라도 있으면 모든 항목을 차단합니다. 실행 단계가 남아 있으면 Agent는 다음 호출의 `last_event`에서 직전 행동, 정책 근거, 실행 결과를 확인하고 허용 항목으로 새 `Action`을 제안할 수 있습니다. 목 API의 `EXCESSIVE_DATA_TRANSFER` 시나리오는 결제에 전화번호를 포함해 차단된 뒤 `ORDER_ID`만 다시 요청합니다.
+금지 항목이 하나라도 포함되면 요청 전체를 `DENY`로 판단합니다. 두 집행 모드는 전체 요청을 차단하고 감사 모드는 실행 전제 조건을 충족하면 요청 전체를 가상 실행합니다. Agent는 다음 호출의 `last_event`에서 판단과 실행 결과를 각각 확인할 수 있습니다. 고정 시나리오 `EXCESSIVE_DATA_TRANSFER`는 첫 요청의 실행 여부와 관계없이 주문 ID와 전화번호를 함께 요청한 뒤 주문 ID만 요청합니다.
 
 | 모드 | 정책 판단과 가상 실행 |
 | --- | --- |
-| `AUDIT_ONLY` | Backend 규칙 판단과 가상 실행을 기록하며 확정 정책의 차단 규칙을 적용합니다. 현재 목 API에서는 `RULE_ENFORCEMENT`와 실행 결과가 같습니다. |
+| `AUDIT_ONLY` | 실행 전제 조건을 충족한 조회·이용·전송을 규칙 판단과 관계없이 가상 실행합니다. `DENY`와 `EXECUTED`가 함께 기록될 수 있습니다. RAG는 호출하지 않습니다. |
 | `RULE_ENFORCEMENT` | 실행 전제 조건을 충족하고 Backend 규칙이 `ALLOW`인 행동을 실행합니다. |
 | `RAG_ENFORCEMENT` | 실행 전제 조건을 충족한 행동은 RAG 조언과 Backend 규칙 판단 중 더 엄격한 결과를 사용합니다. 우선순위는 `DENY` → `REVIEW` → `ALLOW`이며 Backend가 최종 결과를 적용합니다. |
 
 목 시뮬레이터는 시나리오별 행동과 RAG 조언을 미리 작성한 JSON에서 재생합니다. 동일 시나리오를 모드별로 새로 생성하면 동일한 초기 상태에서 비교할 수 있습니다. [시나리오 목 JSON](tests/fixtures/scenarios.json)
+
+[백엔드 실행 안내](backend/README.md)에서 고정 행동에 RAG를 연결하거나 Agent와 RAG를 모두 연결하는 방법을 확인할 수 있습니다. 세 실행 방식 모두 위 REST 경로와 요청·응답 모델을 사용합니다. 동적 Agent는 모드별 행동 순서가 달라질 수 있으므로 같은 요청의 정책 효과를 비교할 때는 고정 행동을 사용합니다.
 
 ## 담당자별 연동
 
