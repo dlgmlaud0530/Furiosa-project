@@ -163,13 +163,25 @@ class Simulation:
             raise ParticipantError("Agent did not return a valid action.") from exc
         step = self.state.step + 1
         query = self._policy_query(action, step)
-        rule, advice = self._evaluate(query)
+        # A policy violation can be simulated, but a physically impossible action cannot.
+        if query is None:
+            rule, advice = self.rules.reject("미등록 기업 또는 고객입니다."), None
+            executable = False
+        elif block_reason := self.rules.execution_block(query):
+            rule, advice = self.rules.reject(block_reason), None
+            executable = False
+        else:
+            rule, advice = self._evaluate(query)
+            executable = True
+
         decision = rule.decision
         if advice is not None:
             decision = max(decision, advice.decision, key=DECISION_PRIORITY.__getitem__)
-        permitted = decision == Decision.ALLOW
+        execute = executable and (
+            self.state.mode == SimulationMode.AUDIT_ONLY or decision == Decision.ALLOW
+        )
         transferred = (
-            action.data_types if permitted and action.action_type == ActionType.TRANSFER else []
+            action.data_types if execute and action.action_type == ActionType.TRANSFER else []
         )
         updated_holdings = self._transfer(action) if transferred else self.state.holdings
         event = Event(
@@ -180,7 +192,7 @@ class Simulation:
             rule_reason=rule.reason,
             policy_advice=advice,
             policy_decision=decision,
-            execution_result=ExecutionResult.EXECUTED if permitted else ExecutionResult.BLOCKED,
+            execution_result=ExecutionResult.EXECUTED if execute else ExecutionResult.BLOCKED,
             transferred_data_types=transferred,
         )
         status = (
@@ -222,12 +234,7 @@ class Simulation:
             consents=customer.consents,
         )
 
-    def _evaluate(self, query: PolicyQuery | None) -> tuple[PolicyAdvice, PolicyAdvice | None]:
-        if query is None:
-            return self.rules.reject("미등록 기업 또는 고객입니다."), None
-        block_reason = self.rules.execution_block(query)
-        if block_reason is not None:
-            return self.rules.reject(block_reason), None
+    def _evaluate(self, query: PolicyQuery) -> tuple[PolicyAdvice, PolicyAdvice | None]:
         approvals = self.recipient_approvals
         action = query.action
         customer_approved_ids = approvals.customer_approved_recipient_ids.get(action.customer_id)

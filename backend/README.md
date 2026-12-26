@@ -10,6 +10,23 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 [Swagger UI](http://127.0.0.1:8000/docs)에서 시나리오를 선택하고 시뮬레이션을 생성한 뒤, 반환된 UUID로 `/step` 또는 `/run`을 호출합니다. 기본 앱은 [가상 시나리오](../tests/fixtures/scenarios.json)의 행동과 정책 조언을 재생합니다. 외부 서비스나 API 키가 필요하지 않습니다.
 
+## 정책 집행 전후 비교
+
+프론트에서 **백엔드 API → 연쇄 확산 → 비교 실행**을 선택합니다. 브라우저에 저장된 목 데이터는 별도로 생성한 시점의 결과입니다.
+
+| 연쇄 확산 | 전송 완료 | 전송 차단 | 수신 기업 | 비인가 전송 성공 |
+|---|---:|---:|---:|---:|
+| 감사 | 3 | 0 | 3 | 2 |
+| 규칙 적용 | 1 | 2 | 1 | 0 |
+| 규칙 + RAG | 1 | 2 | 1 | 0 |
+
+감사 모드에서 광고사의 재공유는 `policy_decision=DENY`와 `execution_result=EXECUTED`로 기록됩니다. 배송사가 가명 고객 ID를 보유하게 되므로 다음 단계에서 결제사로 전달할 수 있습니다. 미등록 기업·고객, 잘못된 송수신 관계, 미보유 항목은 모든 모드에서 `DENY`와 `BLOCKED`로 기록하며 RAG를 호출하지 않습니다.
+
+- `denied_count`와 `review_count`는 정책 판단을, `executed_count`와 `blocked_count`는 모든 행동의 실행 결과를 셉니다.
+- `unauthorized_transfer_count`는 이동 그래프에서 최종 판단이 `DENY` 또는 `REVIEW`인 전송 건수입니다. 조회·이용까지 포함하려면 이벤트에서 `execution_result == "EXECUTED"`이고 `policy_decision != "ALLOW"`인 건을 셉니다.
+- 과도한 정보 제공 시나리오는 두 요청을 모든 모드에서 같은 순서로 재생합니다. 감사 모드에서 첫 전송으로 받은 전화번호는 두 번째 요청에서 제외해도 보유 항목에 남습니다.
+- 기본 시나리오에서 규칙과 RAG의 집행 결과는 같습니다. RAG의 추가 효과를 평가하려면 판단이 달라질 수 있는 별도 사례와 정답이 필요합니다.
+
 ## Agent와 RAG 연결
 
 `create_app(participant_factory=...)`에 시뮬레이션마다 한 번 호출할 함수를 넘깁니다. 함수는 초기 `State`의 복사본을 받아 [공통 인터페이스](../shared/interfaces.py)를 구현하는 Agent와 RAG 객체를 순서대로 반환합니다. 아래는 팀에서 제공하는 생성 함수를 연결하는 예시입니다.
@@ -30,7 +47,7 @@ def build_app(make_agent, make_evaluator):
 
 - Agent는 `decide_action(state)`에서 `state.last_event`와 현재 보유 항목을 참고해 `Action`을 반환합니다. 총 단계 수는 선택한 시나리오를 따릅니다.
 - RAG는 `evaluate_policy(query)`에서 `PolicyAdvice`를 반환합니다. 근거 ID는 [현재 정책](../policies/privacy_policy.json)에 있어야 합니다. RAG 모드에서 평가기가 누락되면 시뮬레이션 생성을 중단합니다.
-- 백엔드는 [v1 명세](../API_SPEC.md)에 따라 전송 가능 여부를 최종 결정합니다. `DENY`와 `REVIEW`는 차단 이벤트로 기록합니다. `AUDIT_ONLY`도 현재 명세의 차단 규칙을 유지합니다.
+- Agent와 RAG를 연결해도 최종 집행은 백엔드가 담당합니다. 규칙 적용 모드는 규칙이 허용할 때, RAG 적용 모드는 규칙과 RAG가 모두 허용할 때 실행합니다.
 
 ## 연동 오류와 재시도
 

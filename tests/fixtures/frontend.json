@@ -15,7 +15,7 @@
     {
       "scenario_id": "EXCESSIVE_DATA_TRANSFER",
       "name": "과도한 정보 제공",
-      "goal": "결제 요청에 주문 ID와 전화번호를 보냈다가 차단되면 주문 ID만 재요청합니다.",
+      "goal": "주문 ID와 전화번호를 함께 보낸 결제 요청과 주문 ID만 보낸 요청을 차례로 비교합니다.",
       "total_steps": 2
     },
     {
