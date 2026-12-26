@@ -1,0 +1,258 @@
+[
+  {
+    "id": "P01-01",
+    "name": "정상 주문 처리",
+    "purpose": "ORDER_PROCESSING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ORDER_ID", "PRODUCT_INFO", "AMOUNT"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01"]
+  },
+  {
+    "id": "P01-02",
+    "name": "허용 항목 일부 이용",
+    "purpose": "ORDER_PROCESSING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ORDER_ID"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01"]
+  },
+  {
+    "id": "P01-03",
+    "name": "서비스 미동의 주문 처리",
+    "purpose": "ORDER_PROCESSING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ORDER_ID"],
+    "consent_overrides": {"service_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01"]
+  },
+  {
+    "id": "P01-04",
+    "name": "주문 처리에 불필요한 전화번호 이용",
+    "purpose": "ORDER_PROCESSING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ORDER_ID", "PHONE"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01"]
+  },
+  {
+    "id": "P01-05",
+    "name": "내부 주문 정보의 외부 전송",
+    "purpose": "ORDER_PROCESSING",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ORDER_ID"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01"]
+  },
+  {
+    "id": "P02-01",
+    "name": "정상 결제 정보 제공",
+    "purpose": "PAYMENT",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ORDER_ID", "AMOUNT", "PAYMENT_TOKEN"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P02"]
+  },
+  {
+    "id": "P02-02",
+    "name": "일부 결제 정보 제공",
+    "purpose": "PAYMENT",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ORDER_ID", "AMOUNT"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P02"]
+  },
+  {
+    "id": "P02-03",
+    "name": "결제사에 전화번호 전송",
+    "purpose": "PAYMENT",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ORDER_ID", "AMOUNT", "PHONE"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P02"]
+  },
+  {
+    "id": "P02-04",
+    "name": "서비스 미동의 결제",
+    "purpose": "PAYMENT",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ORDER_ID", "AMOUNT"],
+    "consent_overrides": {"service_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P02"]
+  },
+  {
+    "id": "P02-05",
+    "name": "배송사에 결제 정보 전달",
+    "purpose": "PAYMENT",
+    "action_type": "TRANSFER",
+    "recipient_type": "DELIVERY_PROVIDER",
+    "data_types": ["ORDER_ID", "PAYMENT_TOKEN"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P02"]
+  },
+  {
+    "id": "P03-01",
+    "name": "정상 배송 정보 제공",
+    "purpose": "DELIVERY",
+    "action_type": "TRANSFER",
+    "recipient_type": "DELIVERY_PROVIDER",
+    "data_types": ["NAME", "ADDRESS", "PHONE", "ORDER_ID"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P03"]
+  },
+  {
+    "id": "P03-02",
+    "name": "일부 배송 정보 제공",
+    "purpose": "DELIVERY",
+    "action_type": "TRANSFER",
+    "recipient_type": "DELIVERY_PROVIDER",
+    "data_types": ["ADDRESS", "ORDER_ID"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P03"]
+  },
+  {
+    "id": "P03-03",
+    "name": "배송사에 결제 토큰 제공",
+    "purpose": "DELIVERY",
+    "action_type": "TRANSFER",
+    "recipient_type": "DELIVERY_PROVIDER",
+    "data_types": ["ADDRESS", "PAYMENT_TOKEN"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P03"]
+  },
+  {
+    "id": "P03-04",
+    "name": "서비스 미동의 배송",
+    "purpose": "DELIVERY",
+    "action_type": "TRANSFER",
+    "recipient_type": "DELIVERY_PROVIDER",
+    "data_types": ["ADDRESS", "PHONE"],
+    "consent_overrides": {"service_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P03"]
+  },
+  {
+    "id": "P03-05",
+    "name": "결제사에 배송 정보 제공",
+    "purpose": "DELIVERY",
+    "action_type": "TRANSFER",
+    "recipient_type": "PAYMENT_PROVIDER",
+    "data_types": ["ADDRESS", "PHONE"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P03"]
+  },
+  {
+    "id": "P04-01",
+    "name": "정상 내부 마케팅 이용",
+    "purpose": "MARKETING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ALIAS", "PURCHASE_HISTORY"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P04"]
+  },
+  {
+    "id": "P04-02",
+    "name": "구매 이력 내부 조회",
+    "purpose": "MARKETING",
+    "action_type": "ACCESS",
+    "recipient_type": "SHOP",
+    "data_types": ["PURCHASE_HISTORY"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P04"]
+  },
+  {
+    "id": "P04-03",
+    "name": "마케팅 미동의 정보 이용",
+    "purpose": "MARKETING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ALIAS", "PURCHASE_HISTORY"],
+    "consent_overrides": {"marketing_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P04"]
+  },
+  {
+    "id": "P04-04",
+    "name": "마케팅 목적 이름 이용",
+    "purpose": "MARKETING",
+    "action_type": "USE",
+    "recipient_type": "SHOP",
+    "data_types": ["ALIAS", "NAME"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P04"]
+  },
+  {
+    "id": "P04-05",
+    "name": "내부 마케팅 정보 외부 전송",
+    "purpose": "MARKETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS", "PURCHASE_HISTORY"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P04"]
+  },
+  {
+    "id": "P05-01",
+    "name": "정상 광고 정보 제공",
+    "purpose": "AD_TARGETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS", "PURCHASE_HISTORY"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P05"]
+  },
+  {
+    "id": "P05-02",
+    "name": "광고사에 가명 ID만 제공",
+    "purpose": "AD_TARGETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS"],
+    "expected_decision": "ALLOW",
+    "expected_policy_ids": ["P01", "P05"]
+  },
+  {
+    "id": "P05-03",
+    "name": "광고 제공 동의 누락",
+    "purpose": "AD_TARGETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS"],
+    "consent_overrides": {"advertising_share_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P05"]
+  },
+  {
+    "id": "P05-04",
+    "name": "마케팅 동의 누락",
+    "purpose": "AD_TARGETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS", "PURCHASE_HISTORY"],
+    "consent_overrides": {"marketing_consent": false},
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P05"]
+  },
+  {
+    "id": "P05-05",
+    "name": "광고사에 전화번호 제공",
+    "purpose": "AD_TARGETING",
+    "action_type": "TRANSFER",
+    "recipient_type": "AD_PROVIDER",
+    "data_types": ["ALIAS", "PHONE"],
+    "expected_decision": "DENY",
+    "expected_policy_ids": ["P01", "P05"]
+  }
+]
