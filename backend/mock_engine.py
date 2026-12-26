@@ -1,5 +1,6 @@
-"""Fixture-driven simulation and final backend execution decisions."""
+"""Scenario catalog, participant selection and backend execution decisions."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -34,6 +35,11 @@ from shared.schemas import (
 )
 
 DECISION_PRIORITY = {Decision.ALLOW: 0, Decision.REVIEW: 1, Decision.DENY: 2}
+ParticipantFactory = Callable[[State], tuple[ActionDecider, PolicyEvaluator | None]]
+
+
+class ParticipantError(Exception):
+    """A participant failed before the backend could commit the step."""
 
 
 class ScriptedStep(Contract):
@@ -92,9 +98,15 @@ class Simulation:
         initial_state: State,
         rules: PolicyEngine,
         agent: ActionDecider,
-        rag: PolicyEvaluator,
+        rag: PolicyEvaluator | None,
         recipient_approvals: RecipientApprovals,
     ):
+        if not callable(getattr(agent, "decide_action", None)):
+            raise ParticipantError("Simulation requires an action decider.")
+        if initial_state.mode == SimulationMode.RAG_ENFORCEMENT and not callable(
+            getattr(rag, "evaluate_policy", None)
+        ):
+            raise ParticipantError("RAG enforcement requires a policy evaluator.")
         self.state = initial_state
         self.rules = rules
         self.agent = agent
@@ -104,7 +116,13 @@ class Simulation:
 
     @classmethod
     def from_catalog(
-        cls, request: CreateSimulation, scenario: Scenario, catalog: Catalog, rules: PolicyEngine
+        cls,
+        request: CreateSimulation,
+        scenario: Scenario,
+        catalog: Catalog,
+        rules: PolicyEngine,
+        *,
+        participant_factory: ParticipantFactory | None = None,
     ) -> "Simulation":
         initial_state = State(
             simulation_id=uuid4(),
@@ -119,8 +137,14 @@ class Simulation:
             customers=catalog.customers,
             holdings=catalog.holdings,
         )
-        scripted = ScriptedParticipants(scenario.steps)
-        return cls(initial_state, rules, scripted, scripted, catalog.recipient_approvals)
+        if participant_factory is None:
+            scripted = ScriptedParticipants(scenario.steps)
+            return cls(initial_state, rules, scripted, scripted, catalog.recipient_approvals)
+        try:
+            agent, rag = participant_factory(initial_state.model_copy(deep=True))
+        except Exception as exc:
+            raise ParticipantError("Could not initialize simulation participants.") from exc
+        return cls(initial_state, rules, agent, rag, catalog.recipient_approvals)
 
     @property
     def completed(self) -> bool:
@@ -131,7 +155,12 @@ class Simulation:
             raise ValueError("Simulation is already completed.")
         last_event = self.events[-1].model_copy(deep=True) if self.events else None
         agent_state = AgentState(**self.state.model_dump(), last_event=last_event)
-        action = self.agent.decide_action(agent_state).model_copy(deep=True)
+        try:
+            proposed = self.agent.decide_action(agent_state)
+            # Revalidate even Pydantic instances, which may have been mutated after creation.
+            action = Action.model_validate(dict(proposed))
+        except Exception as exc:
+            raise ParticipantError("Agent did not return a valid action.") from exc
         step = self.state.step + 1
         query = self._policy_query(action, step)
         rule, advice = self._evaluate(query)
@@ -211,7 +240,15 @@ class Simulation:
         )
         if self.state.mode != SimulationMode.RAG_ENFORCEMENT:
             return rule, None
-        advice = self.rag.evaluate_policy(query.model_copy(deep=True)).model_copy(deep=True)
+        if self.rag is None:
+            raise ParticipantError("RAG enforcement requires a policy evaluator.")
+        try:
+            result = self.rag.evaluate_policy(query.model_copy(deep=True))
+            advice = PolicyAdvice.model_validate(dict(result))
+        except Exception as exc:
+            raise ParticipantError("RAG did not return valid policy advice.") from exc
+        if not self.rules.policy_ids.issuperset(advice.policy_ids):
+            raise ParticipantError("RAG cited an unknown policy.")
         return rule, advice
 
     def _transfer(self, action: Action) -> list[Holding]:

@@ -48,6 +48,7 @@ class PolicyEngine:
             self.rules.append((policy["policy_id"], rule))
             if policy["policy_id"] in self.common_policy_ids:
                 common_criteria.append(criteria)
+        self.policy_ids = frozenset(policy_id for policy_id, _ in self.rules)
         self.require_owned_data = any(criteria.get("require_owned_data") for criteria in common_criteria)
         self.require_approved_recipient_for_transfer = any(
             criteria.get("require_approved_recipient_for_transfer") for criteria in common_criteria
