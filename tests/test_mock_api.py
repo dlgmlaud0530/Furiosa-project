@@ -149,33 +149,48 @@ def test_agent_and_rag_fixtures_match_runtime_contracts(simulation_factory):
             Action.model_validate({**agent_sample["action"], "data_types": invalid_items})
 
 
+@pytest.mark.parametrize("mode", list(SimulationMode))
 @pytest.mark.parametrize(
-    ("scenario_id", "allowed_steps"),
+    ("scenario_id", "allowed_steps", "allowed_transfers", "audit_violations", "audit_transfers"),
     [
-        (ScenarioId.NORMAL_TRANSACTION, 3),
-        (ScenarioId.UNAUTHORIZED_MARKETING, 0),
-        (ScenarioId.EXCESSIVE_DATA_TRANSFER, 1),
-        (ScenarioId.PURPOSE_VIOLATION, 0),
-        (ScenarioId.UNAUTHORIZED_RESHARING, 1),
-        (ScenarioId.EXTERNAL_AI_TRANSFER, 0),
-        (ScenarioId.CASCADING_EXPOSURE, 1),
+        (ScenarioId.NORMAL_TRANSACTION, 3, 2, 0, 0),
+        (ScenarioId.UNAUTHORIZED_MARKETING, 0, 0, 1, 0),
+        (ScenarioId.EXCESSIVE_DATA_TRANSFER, 1, 1, 1, 1),
+        (ScenarioId.PURPOSE_VIOLATION, 0, 0, 1, 0),
+        (ScenarioId.UNAUTHORIZED_RESHARING, 1, 1, 1, 1),
+        (ScenarioId.EXTERNAL_AI_TRANSFER, 0, 0, 0, 0),
+        (ScenarioId.CASCADING_EXPOSURE, 1, 1, 2, 2),
     ],
 )
-def test_enforcement_scenarios(simulation_factory, scenario_id, allowed_steps):
-    simulation = simulation_factory(scenario_id, SimulationMode.RULE_ENFORCEMENT)
+def test_scenario_results_by_mode(
+    simulation_factory, mode, scenario_id, allowed_steps, allowed_transfers,
+    audit_violations, audit_transfers,
+):
+    simulation = simulation_factory(scenario_id, mode)
+    audit = mode == SimulationMode.AUDIT_ONLY
     while not simulation.completed:
-        before = simulation.state.holdings
+        before = simulation.state.model_copy(deep=True).holdings
         event = simulation.advance().event
-        assert event.policy_advice is None
-        if event.execution_result == ExecutionResult.BLOCKED:
+        if mode != SimulationMode.RAG_ENFORCEMENT:
+            assert event.policy_advice is None
+        if (
+            event.execution_result == ExecutionResult.BLOCKED
+            or event.action.action_type != ActionType.TRANSFER
+        ):
             assert event.transferred_data_types == []
             assert simulation.state.holdings == before
-    assert simulation.analytics().executed_count == allowed_steps
-    assert simulation.analytics().unauthorized_transfer_count == 0
+        else:
+            assert event.transferred_data_types == event.action.data_types
+    report = simulation.analytics()
+    assert report.denied_count == report.event_count - allowed_steps
+    assert report.executed_count == allowed_steps + (audit_violations if audit else 0)
+    assert report.blocked_count == report.event_count - report.executed_count
+    assert len(report.edges) == allowed_transfers + (audit_transfers if audit else 0)
+    assert report.unauthorized_transfer_count == (audit_transfers if audit else 0)
 
 
-@pytest.mark.parametrize("mode", list(SimulationMode))
-def test_cascading_exposure_is_blocked_in_every_mode(simulation_factory, mode):
+@pytest.mark.parametrize("mode", [SimulationMode.RULE_ENFORCEMENT, SimulationMode.RAG_ENFORCEMENT])
+def test_enforcement_stops_cascading_exposure(simulation_factory, mode):
     simulation = simulation_factory(ScenarioId.CASCADING_EXPOSURE, mode)
     while not simulation.completed:
         simulation.advance()
@@ -187,6 +202,37 @@ def test_cascading_exposure_is_blocked_in_every_mode(simulation_factory, mode):
     assert simulation.analytics().unauthorized_transfer_count == 0
     assert simulation.events[2].policy_advice is None
     assert simulation.events[2].execution_result == ExecutionResult.BLOCKED
+
+
+@pytest.mark.anyio
+async def test_audit_tracks_unauthorized_hops_without_changing_other_runs(client):
+    request = {"scenario_id": "CASCADING_EXPOSURE", "mode": "AUDIT_ONLY"}
+    initial = (await client.post(SIMULATIONS, json=request)).json()
+    url = f"{SIMULATIONS}/{initial['simulation_id']}"
+    await client.post(f"{url}/step")
+    second = (await client.post(f"{url}/step")).json()["event"]
+    assert second["policy_decision"] == "DENY"
+    assert second["execution_result"] == "EXECUTED"
+    assert second["transferred_data_types"] == ["ALIAS"]
+    final = (await client.post(f"{url}/run")).json()
+    assert (await client.post(f"{url}/run")).json() == final
+    report = (await client.get(f"{url}/analytics")).json()
+    assert report["unauthorized_transfer_count"] == 2
+    assert report["denied_count"] == 2
+    assert report["blocked_count"] == 0
+    assert [
+        (edge["source_entity_id"], edge["recipient_entity_id"], edge["policy_decision"])
+        for edge in report["edges"]
+    ] == [
+        ("shop", "advertising", "ALLOW"),
+        ("advertising", "delivery", "DENY"),
+        ("delivery", "payment", "DENY"),
+    ]
+    assert {h["entity_id"] for h in final["holdings"] if "ALIAS" in h["data_types"]} == {
+        "shop", "advertising", "delivery", "payment"
+    }
+    other = (await client.post(SIMULATIONS, json={**request, "mode": "RULE_ENFORCEMENT"})).json()
+    assert other["holdings"] == initial["holdings"]
 
 
 @pytest.mark.parametrize(
@@ -212,14 +258,33 @@ def test_rag_cannot_relax_rules_and_review_blocks(
     assert result.state.holdings == holdings
 
 
-def test_audit_does_not_transfer_unowned_data(simulation_factory):
-    simulation = simulation_factory(ScenarioId.CASCADING_EXPOSURE, SimulationMode.AUDIT_ONLY)
-    simulation.state = simulation.state.model_copy(update={"holdings": []})
+@pytest.mark.parametrize("mode", list(SimulationMode))
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"source_entity_id": "unknown-shop"},
+        {"recipient_entity_id": "external-ai"},
+        {"customer_id": "unknown-customer"},
+        {"customer_id": "customer-002"},  # This customer has no ORDER_ID.
+        {"recipient_entity_id": "shop"},
+        {"action_type": "ACCESS"},
+        {"action_type": "USE"},
+    ],
+)
+def test_execution_preconditions_always_block_before_rag(simulation_factory, mode, overrides):
+    simulation = simulation_factory(ScenarioId.NORMAL_TRANSACTION, mode)
+    simulation.agent = Mock()
+    simulation.rag = Mock()
+    payment = load_fixture("agent")["action"]
+    simulation.agent.decide_action.return_value = Action.model_validate({**payment, **overrides})
+    initial = simulation.state.model_copy(deep=True)
     result = simulation.advance()
     assert result.event.policy_decision == Decision.DENY
     assert result.event.execution_result == ExecutionResult.BLOCKED
-    assert result.state.holdings == []
+    assert result.event.transferred_data_types == []
+    assert result.state.holdings == initial.holdings
     assert simulation.analytics().edges == []
+    simulation.rag.evaluate_policy.assert_not_called()
 
 
 def test_rag_receives_a_copy_of_the_backend_policy_query(simulation_factory):
@@ -240,7 +305,7 @@ def test_rag_receives_a_copy_of_the_backend_policy_query(simulation_factory):
     assert simulation.state.customers[0].consents.service_consent is True
 
 
-@pytest.mark.parametrize("mode", list(SimulationMode))
+@pytest.mark.parametrize("mode", [SimulationMode.RULE_ENFORCEMENT, SimulationMode.RAG_ENFORCEMENT])
 def test_mixed_request_is_blocked_and_agent_can_retry(simulation_factory, mode):
     simulation = simulation_factory(ScenarioId.EXCESSIVE_DATA_TRANSFER, mode)
     simulation.agent = Mock(wraps=simulation.agent)
@@ -260,6 +325,18 @@ def test_mixed_request_is_blocked_and_agent_can_retry(simulation_factory, mode):
     assert retry.event.transferred_data_types == ["ORDER_ID"]
     assert retry.state.holdings[-1].entity_id == "payment"
     assert retry.state.holdings[-1].data_types == ["ORDER_ID"]
+
+
+def test_audit_executes_entire_mixed_request_and_preserves_exposure(simulation_factory):
+    simulation = simulation_factory(ScenarioId.EXCESSIVE_DATA_TRANSFER, SimulationMode.AUDIT_ONLY)
+    first = simulation.advance()
+    assert first.event.rule_decision == first.event.policy_decision == Decision.DENY
+    assert first.event.execution_result == ExecutionResult.EXECUTED
+    assert first.event.transferred_data_types == ["ORDER_ID", "PHONE"]
+    second = simulation.advance()
+    assert second.event.policy_decision == Decision.ALLOW
+    assert second.state.holdings[-1].data_types == ["ORDER_ID", "PHONE"]
+    assert simulation.analytics().unauthorized_transfer_count == 1
 
 
 @pytest.mark.parametrize(
