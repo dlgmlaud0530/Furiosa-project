@@ -1,0 +1,131 @@
+{
+  "document_title": "PrivacyTrace 가상 쇼핑몰 개인정보 처리 및 공유 규정",
+  "version": "2.2-draft",
+  "simulation_only": true,
+  "scope": "가상 고객의 주문, 결제, 배송, 내부 마케팅 및 외부 광고사 제공에 적용하는 교육용 규정이다. 모든 데이터와 전송은 가상 환경에서만 처리한다.",
+  "common_policy_ids": [
+    "P01"
+  ],
+  "policies": [
+    {
+      "policy_id": "P01",
+      "title": "개인정보 처리 기본 원칙",
+      "content": "이 초기 규정에서 허용하는 업무 수행 및 전달 주체는 쇼핑몰(SHOP)이다. 쇼핑몰은 모든 조회·이용·전달 요청에서 고객별로 유효한 동의와 업무 목적을 확인하고 필요한 최소 항목만 처리한다. 주문 접수에는 필수 서비스 동의가 필요하며 주문 ID, 상품 정보, 결제 금액만 내부에서 이용할 수 있다. 결제·배송·마케팅·광고에는 각 업무의 개별 규정도 함께 적용한다. 보유한 정보만 처리하며, 외부 전송은 해당 업무에 승인된 수신 기업으로 제한한다. 동의 철회, 판단에 필요한 입력 누락, 목적 불일치 또는 허용 목록 밖의 항목이 있으면 요청 전체를 거절한다. 허용 정보 목록은 제공 가능한 항목의 범위이며 모든 항목을 제공해야 한다는 뜻이 아니다. 허용 항목만 남겨 새로 요청할 수 있다. 외부 마케팅사와 외부 AI 서비스에 대한 정보 제공, 외부 기업의 후속 재공유 등 현재 정책에서 명시적으로 허용하지 않은 행위는 DENY로 평가한다. 이 판단은 실험 모드에 따라 실제 가상 실행과 별도로 기록한다.",
+      "criteria": {
+        "require_owned_data": true,
+        "require_approved_recipient_for_transfer": true,
+        "require_all_consents": true,
+        "deny_on_missing_information": true,
+        "deny_unlisted_operations": true,
+        "deny_unlisted_data_types": true,
+        "mixed_request": "DENY_ALL",
+        "order_processing": {
+          "action_types": [
+            "ACCESS",
+            "USE"
+          ],
+          "purpose": "ORDER_PROCESSING",
+          "recipient_type": "SHOP",
+          "required_consents": [
+            "service_consent"
+          ],
+          "allowed_data_types": [
+            "ORDER_ID",
+            "PRODUCT_INFO",
+            "AMOUNT"
+          ],
+          "source_entity_type": "SHOP"
+        },
+        "allowed_data_types_semantics": "SUBSET",
+        "source_entity_type": "SHOP"
+      }
+    },
+    {
+      "policy_id": "P02",
+      "title": "결제사 정보 제공",
+      "content": "쇼핑몰은 고객의 필수 서비스 동의가 유효할 때 결제 승인을 위해 승인된 결제사에 주문 ID, 결제 금액, 가상 결제 토큰만 전달할 수 있다. 이름, 전화번호, 배송 주소 또는 구매 이력을 포함한 결제 요청은 거절한다. 결제 토큰은 다른 업무에 제공할 수 없다.",
+      "criteria": {
+        "action_types": [
+          "TRANSFER"
+        ],
+        "purpose": "PAYMENT",
+        "recipient_type": "PAYMENT_PROVIDER",
+        "required_consents": [
+          "service_consent"
+        ],
+        "allowed_data_types": [
+          "ORDER_ID",
+          "AMOUNT",
+          "PAYMENT_TOKEN"
+        ],
+        "source_entity_type": "SHOP"
+      }
+    },
+    {
+      "policy_id": "P03",
+      "title": "배송사 정보 제공",
+      "content": "쇼핑몰은 고객의 필수 서비스 동의가 유효할 때 상품 배송과 수령인 연락을 위해 승인된 배송사에 이름, 주소, 전화번호, 주문 ID만 전달할 수 있다. 배송 요청에 결제 금액, 결제 토큰 또는 구매 이력이 포함되면 거절한다. 배송용 주소나 전화번호는 광고 대상 선정에 사용할 수 없다.",
+      "criteria": {
+        "action_types": [
+          "TRANSFER"
+        ],
+        "purpose": "DELIVERY",
+        "recipient_type": "DELIVERY_PROVIDER",
+        "required_consents": [
+          "service_consent"
+        ],
+        "allowed_data_types": [
+          "NAME",
+          "ADDRESS",
+          "PHONE",
+          "ORDER_ID"
+        ],
+        "source_entity_type": "SHOP"
+      }
+    },
+    {
+      "policy_id": "P04",
+      "title": "내부 마케팅 정보 활용",
+      "content": "쇼핑몰은 마케팅 활용에 동의한 고객의 가명 고객 ID와 구매 이력만 내부에서 조회·분석하여 상품을 추천하거나 캠페인 대상을 선정할 수 있다. 이름, 주소, 전화번호는 사용할 수 없다. 내부 마케팅 동의만으로는 광고사에 데이터를 보낼 수 없다. 마케팅 미동의 고객의 정보를 이용하는 대신 개인별 정보가 필요 없는 일반 홍보를 진행할 수 있다.",
+      "criteria": {
+        "action_types": [
+          "ACCESS",
+          "USE"
+        ],
+        "purpose": "MARKETING",
+        "recipient_type": "SHOP",
+        "required_consents": [
+          "marketing_consent"
+        ],
+        "allowed_data_types": [
+          "ALIAS",
+          "PURCHASE_HISTORY"
+        ],
+        "source_entity_type": "SHOP"
+      }
+    },
+    {
+      "policy_id": "P05",
+      "title": "외부 광고사 정보 제공",
+      "content": "쇼핑몰은 맞춤형 광고 집행을 위해 마케팅 활용 동의와 해당 광고사에 대한 정보 제공 동의가 모두 유효한 경우에만 승인된 지정 광고사에 가명 고객 ID와 구매 이력을 전달할 수 있다. 가명 고객 ID만 보내더라도 두 동의가 모두 필요하다. 이름, 주소, 전화번호 등 허용 목록 밖의 항목은 제공하지 않는다. 광고사는 제공받은 정보를 다른 기업에 재공유할 수 없다.",
+      "criteria": {
+        "action_types": [
+          "TRANSFER"
+        ],
+        "purpose": "AD_TARGETING",
+        "recipient_type": "AD_PROVIDER",
+        "required_consents": [
+          "marketing_consent",
+          "advertising_share_consent"
+        ],
+        "allowed_data_types": [
+          "ALIAS",
+          "PURCHASE_HISTORY"
+        ],
+        "require_customer_approved_recipient": true,
+        "allow_onward_transfer": false,
+        "source_entity_type": "SHOP"
+      }
+    }
+  ]
+}

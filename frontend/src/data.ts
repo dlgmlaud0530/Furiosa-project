@@ -1,0 +1,78 @@
+import fixture from '../../tests/fixtures/frontend.json';
+import snapshots from './mock-results.json';
+
+export const modes = ['AUDIT_ONLY', 'RULE_ENFORCEMENT', 'RAG_ENFORCEMENT'] as const;
+export type Mode = (typeof modes)[number];
+export type Source = 'mock' | 'api';
+export const modeNames: Record<Mode, string> = {
+  AUDIT_ONLY: '감사 모드',
+  RULE_ENFORCEMENT: '규칙 적용',
+  RAG_ENFORCEMENT: '규칙 + RAG',
+};
+
+export type Scenario = (typeof fixture.scenarios)[number];
+type ExampleEvent = (typeof fixture.events)[number];
+type Event = Omit<ExampleEvent, 'policy_advice'> & { policy_advice: ExampleEvent['policy_advice'] | null };
+export type Run = {
+  state: typeof fixture.final_state;
+  events: Event[];
+  analytics: typeof fixture.analytics;
+};
+
+const mock: Record<string, Record<Mode, Run>> = snapshots;
+const api = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1';
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(api + path, { ...options, signal: AbortSignal.timeout(20000) });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    const detail = typeof error?.detail === 'string' ? error.detail : response.statusText;
+    throw new Error(`API ${response.status} · ${detail}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function loadScenarios(source: Source) {
+  return source === 'mock' ? fixture.scenarios : request<Scenario[]>('/scenarios');
+}
+
+export async function runComparison(source: Source, scenarioId: string) {
+  return Promise.all(modes.map(async (mode): Promise<Run> => {
+    if (source === 'mock') {
+      const run = mock[scenarioId]?.[mode];
+      if (!run) throw new Error('이 시나리오의 데모 데이터가 없습니다.');
+      return run;
+    }
+    const created = await request<Run['state']>('/simulations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenario_id: scenarioId, mode }),
+    });
+    const path = `/simulations/${created.simulation_id}`;
+    const state = await request<Run['state']>(path + '/run', { method: 'POST' });
+    const [events, analytics] = await Promise.all([
+      request<Run['events']>(path + '/events'),
+      request<Run['analytics']>(path + '/analytics'),
+    ]);
+    return { state, events, analytics };
+  }));
+}
+
+export function riskMetrics(run: Run) {
+  return {
+    transfers: run.analytics.edges.length,
+    blockedTransfers: run.events.filter(event =>
+      event.action.action_type === 'TRANSFER' && event.execution_result === 'BLOCKED',
+    ).length,
+    recipients: new Set(run.analytics.edges.map(edge => edge.recipient_entity_id)).size,
+    unauthorized: run.analytics.unauthorized_transfer_count,
+  };
+}
+
+const dataNames: Record<string, string> = {
+  NAME: '이름', PHONE: '전화번호', ADDRESS: '배송 주소', ORDER_ID: '주문 ID',
+  PRODUCT_INFO: '상품 정보', AMOUNT: '결제 금액', PAYMENT_TOKEN: '가상 결제 토큰',
+  PURCHASE_HISTORY: '구매 이력', ALIAS: '가명 고객 ID',
+};
+
+export const formatData = (items: string[]) => items.map(item => dataNames[item] ?? item).join(', ');
