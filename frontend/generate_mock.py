@@ -24,9 +24,11 @@ for scenario in catalog.scenarios:
         simulation.state = simulation.state.model_copy(
             update={"simulation_id": uuid5(NAMESPACE_URL, f"privacytrace/{scenario.scenario_id}/{mode}")}
         )
+        initial_state = simulation.state.model_dump(mode="json")
         while not simulation.completed:
             simulation.advance()
         results[scenario.scenario_id][mode] = {
+            "initialState": initial_state,
             "state": simulation.state.model_dump(mode="json"),
             "events": [event.model_dump(mode="json") for event in simulation.events],
             "analytics": simulation.analytics().model_dump(mode="json"),

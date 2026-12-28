@@ -12,8 +12,9 @@ export const modeNames: Record<Mode, string> = {
 
 export type Scenario = (typeof fixture.scenarios)[number];
 type ExampleEvent = (typeof fixture.events)[number];
-type Event = Omit<ExampleEvent, 'policy_advice'> & { policy_advice: ExampleEvent['policy_advice'] | null };
+export type Event = Omit<ExampleEvent, 'policy_advice'> & { policy_advice: ExampleEvent['policy_advice'] | null };
 export type Run = {
+  initialState: typeof fixture.initial_state;
   state: typeof fixture.final_state;
   events: Event[];
   analytics: typeof fixture.analytics;
@@ -54,7 +55,7 @@ export async function runComparison(source: Source, scenarioId: string) {
       request<Run['events']>(path + '/events'),
       request<Run['analytics']>(path + '/analytics'),
     ]);
-    return { state, events, analytics };
+    return { initialState: created, state, events, analytics };
   }));
 }
 
