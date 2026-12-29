@@ -7,6 +7,14 @@ type Company = Node<{ name: string; holdings: string[]; unregistered: boolean; s
 type Route = {
   step: number; source: string; target: string; items: string[]; blocked: boolean; unauthorized: boolean;
 };
+const routeStyles = {
+  normal: { color: '#3859de', label: '정상 전송', port: 'high' },
+  violation: { color: '#a05a09', label: '정책 위반', port: 'mid' },
+  blocked: { color: '#a62c45', label: '차단 요청', port: 'low' },
+} as const;
+
+const routeKind = (route: Route) => route.blocked ? 'blocked' : route.unauthorized ? 'violation' : 'normal';
+
 type RouteEdge = Edge<{ steps: number[] }>;
 
 function CompanyNode({ data }: NodeProps<Company>) {
@@ -19,6 +27,12 @@ function CompanyNode({ data }: NodeProps<Company>) {
         : data.unregistered ? '등록되지 않은 기업' : '보유 항목 없음'}</small>
       <Handle id="outgoing" type="source" position={Position.Right} isConnectable={false} />
       <Handle id="reverse-out" type="source" position={Position.Left} isConnectable={false} />
+      {(['high', 'low'] as const).map(port => <span key={port} className={`route-port ${port}`}>
+        <Handle id={`incoming-${port}`} type="target" position={Position.Left} isConnectable={false} />
+        <Handle id={`reverse-in-${port}`} type="target" position={Position.Right} isConnectable={false} />
+        <Handle id={`outgoing-${port}`} type="source" position={Position.Right} isConnectable={false} />
+        <Handle id={`reverse-out-${port}`} type="source" position={Position.Left} isConnectable={false} />
+      </span>)}
     </div>
   );
 }
@@ -107,35 +121,41 @@ function buildGraph(run: Run, showBlocked: boolean) {
       },
     }));
   const grouped = new Map<string, Route[]>();
+  const kindsByPair = new Map<string, Set<string>>();
   for (const route of visibleRoutes) {
-    const id = JSON.stringify([route.source, route.target]);
+    const pair = JSON.stringify([route.source, route.target]);
+    const kind = routeKind(route);
+    const kinds = kindsByPair.get(pair) ?? new Set<string>();
+    kinds.add(kind);
+    kindsByPair.set(pair, kinds);
+    const id = JSON.stringify([route.source, route.target, kind]);
     const related = grouped.get(id) ?? [];
     related.push(route);
     grouped.set(id, related);
   }
-  return { routes: visibleRoutes, names, nodes, grouped, positions };
+  return { routes: visibleRoutes, names, nodes, grouped, kindsByPair, positions };
 }
 
 export function FlowMap({ run, step, onSelect, showBlocked }: {
   run: Run; step: number | undefined; onSelect: (step: number) => void; showBlocked: boolean;
 }) {
-  const { routes, names, nodes, grouped, positions } = useMemo(() => buildGraph(run, showBlocked), [run, showBlocked]);
+  const { routes, names, nodes, grouped, kindsByPair, positions } = useMemo(() => buildGraph(run, showBlocked), [run, showBlocked]);
   const edges: RouteEdge[] = Array.from(grouped, ([id, related]) => {
     const route = related.find(item => item.step === step) ?? related[0];
     const active = related.some(item => item.step === step);
-    const blockedOnly = related.every(item => item.blocked);
-    const mixed = related.some(item => item.blocked) && !blockedOnly;
-    const color = blockedOnly || route.blocked || related.some(item => item.unauthorized)
-      ? '#bd3f55' : '#3859de';
+    const { color, label, port } = routeStyles[routeKind(route)];
+    const kinds = kindsByPair.get(JSON.stringify([route.source, route.target]));
+    const offset = kinds && kinds.size > 1 && port !== 'mid' ? `-${port}` : '';
     const reverse = positions.get(route.source)!.x > positions.get(route.target)!.x;
     return {
       id, source: route.source, target: route.target,
-      sourceHandle: reverse ? 'reverse-out' : 'outgoing', targetHandle: reverse ? 'reverse-in' : 'incoming',
+      sourceHandle: (reverse ? 'reverse-out' : 'outgoing') + offset,
+      targetHandle: (reverse ? 'reverse-in' : 'incoming') + offset,
       data: { steps: related.map(item => item.step) },
-      label: mixed ? '완료 · 차단' : blockedOnly ? '차단' : related.some(item => item.unauthorized) ? '비인가 전송' : '완료',
+      label,
       markerEnd: { type: MarkerType.ArrowClosed, color },
-      style: { stroke: color, strokeWidth: active ? 3 : 2, strokeDasharray: blockedOnly ? '6 4' : undefined },
-      labelStyle: { fill: color, fontWeight: 750, fontSize: 13 },
+      style: { stroke: color, strokeWidth: active ? 3.5 : 2.8, strokeDasharray: route.blocked ? '6 4' : undefined },
+      labelStyle: { fill: color, fontWeight: 750, fontSize: 14 },
       labelBgStyle: { fill: '#fff', fillOpacity: 0.97 },
       labelBgPadding: [6, 4],
     };
@@ -156,7 +176,7 @@ export function FlowMap({ run, step, onSelect, showBlocked }: {
         </ReactFlow>
       </div>
       <div className="graph-footer">
-        <div className="legend"><span><i />완료 경로</span>{routes.some(route => route.unauthorized) && <span><i className="unauthorized" />정책 위반 전송</span>}{showBlocked && <span><i className="dashed" />차단된 요청</span>}</div>
+        <div className="legend"><span><i />정상 전송</span><span><i className="unauthorized" />정책 위반 전송</span>{showBlocked && <span><i className="dashed" />차단된 요청</span>}</div>
         <details className="transfer-list">
           <summary>경로 목록 · {routes.length}건</summary>
           {routes.length === 0 && <p className="muted">표시할 전송 경로가 없습니다.</p>}
