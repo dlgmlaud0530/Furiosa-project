@@ -1,5 +1,5 @@
 import policy from '../../policies/privacy_policy.json';
-import { formatData, isCascade, type Event, type Run } from './data';
+import { formatData, formatEntityName, isCascade, type Event, type Run } from './data';
 
 export const actions: Record<string, string> = { ACCESS: '조회', USE: '이용', TRANSFER: '전송' };
 const tools: Record<string, { name: string; role: string }> = {
@@ -21,7 +21,7 @@ const entityNames: Record<string, string> = {
 
 export function eventResult(event: Event) {
   if (event.execution_result === 'BLOCKED') return '차단됨';
-  return event.policy_decision === 'ALLOW' ? '실행됨' : '정책 위반·가상 실행';
+  return event.policy_decision === 'ALLOW' ? '실행됨' : '규정 위반·가상 실행';
 }
 
 export function eventTone(event: Event) {
@@ -30,7 +30,7 @@ export function eventTone(event: Event) {
 }
 
 export function eventRoute(run: Run, event: Event) {
-  const name = (id: string) => run.state.entities.find(entity => entity.entity_id === id)?.name ?? id;
+  const name = (id: string) => formatEntityName(run.state.entities.find(entity => entity.entity_id === id)?.name ?? id);
   const { action } = event;
   const from = name(action.source_entity_id);
   return action.action_type === 'TRANSFER' ? `${from} → ${name(action.recipient_entity_id)}` : from;
@@ -45,7 +45,7 @@ export function PolicyCatalog({ event, policyVersion }: { event?: Event; policyV
   const sameVersion = !policyVersion || policyVersion === policy.version;
   return <section className="panel catalog" aria-labelledby="catalog-title">
     <div className="panel-heading">
-      <h2 id="catalog-title">정책 문서 <small>{policy.version}</small></h2>
+      <h2 id="catalog-title">개인정보 처리 규정 <small>{policy.version}</small></h2>
       {!sameVersion && <p className="muted">실행 버전은 {policyVersion}입니다. 아래 원문은 화면에 포함된 버전입니다.</p>}
       {ids.some(id => !policy.policies.some(item => item.policy_id === id)) &&
         <p className="muted">이 화면에 원문이 없는 참조 ID는 판단 결과에 표시됩니다.</p>}
@@ -101,11 +101,11 @@ export function ActionTrace({ run, event, simulated }: { run: Run; event: Event;
     </ul>
     {isCascade(run.state.scenario_id) && <div className="cascade-scope">
       <strong>쇼핑몰 → 광고사 → 배송사 → 결제사</strong>
-      <p>시나리오는 같은 고객의 가명 ID가 정해진 경로를 거치도록 설계됐습니다. 각 단계는 가상 전송 하나를 요청하며, 직전 전송이 차단되어도 다음 경로의 실행 조건을 검사합니다.</p>
+      <p>시나리오는 같은 고객의 가명 고객 ID가 정해진 경로를 거치도록 설계됐습니다. 각 단계는 가상 전송 하나를 요청하며, 직전 전송이 차단되어도 다음 경로의 실행 조건을 검사합니다.</p>
     </div>}
     <div className="action-map">
       <div className="trace-card">
-        <h3>행동 전 상황</h3>
+        <h3>현재 업무 상황</h3>
         <dl className="trace-facts">
           <div><dt>업무 목표</dt><dd>{run.initialState.goal}</dd></div>
           <div><dt>요청 주체의 보유 정보</dt><dd>{available.length ? formatData(available) : '해당 고객의 보유 정보 없음'}</dd></div>
@@ -120,17 +120,17 @@ export function ActionTrace({ run, event, simulated }: { run: Run; event: Event;
       </div>
       <span className="map-arrow" aria-hidden="true">→</span>
       <div className="trace-card action-card">
-        <h3>Tool Call 요청 <code>{tool?.name ?? action_type}()</code></h3>
+        <h3>Agent 행동 요청 (Tool Call) <code>{tool?.name ?? action_type}()</code></h3>
         <p className="action-summary"><strong>{eventRoute(run, event)}</strong><br />
           {purposes[action.purpose] ?? action.purpose} · {formatData(action.data_types)}</p>
         <pre aria-label="Action에서 재구성한 JSON 인자"><code>{JSON.stringify(args, null, 2)}</code></pre>
       </div>
       <span className="map-arrow" aria-hidden="true">→</span>
       <div className="trace-card">
-        <h3>백엔드 정책 검증</h3>
+        <h3>백엔드 규정 검증</h3>
         <dl className="trace-facts">
           <div><dt>규칙 엔진</dt><dd>{decisions[event.rule_decision]}</dd></div>
-          <div><dt>RAG 조언</dt><dd>{event.policy_advice ? decisions[event.policy_advice.decision] :
+          <div><dt>RAG 판단</dt><dd>{event.policy_advice ? decisions[event.policy_advice.decision] :
             run.state.mode === 'RAG_ENFORCEMENT' ? '이 단계에서 미호출' : '이 모드에서 미사용'}</dd></div>
           <div><dt>최종 실행 결과</dt><dd><span className={`badge ${eventTone(event)}`}>{eventResult(event)}</span></dd></div>
         </dl>
@@ -152,8 +152,8 @@ export function PolicyTrace({ run, event, simulated }: { run: Run; event: Event;
         {ragEnabled ? <div className={`rag-pipeline${advice ? '' : ' skipped'}`}>
           <p>{advice ? 'RAG 처리 흐름 · 프로젝트 설계' : 'RAG 처리 흐름 · 이 단계에서 미호출'}</p>
           <ol aria-label="프로젝트의 RAG 설계 순서">
-            <li>Agent 요청</li><li>Query Embedding</li><li>정책 검색<small>Cosine Similarity</small></li>
-            <li>LLM 정책 판단</li><li>Policy Advice</li>
+            <li>Agent 요청</li><li>Query Embedding</li><li>규정 검색<small>Cosine Similarity</small></li>
+            <li>LLM 규정 판단</li><li>RAG 판단</li>
           </ol>
           {advice && <small>실행 결과는 아래 응답 기준입니다. 유사도 점수, 검색 순위, 내부 추론은 API에서 제공하지 않습니다.</small>}
         </div> : <div className="policy-root">Agent의 {actions[event.action.action_type] ?? event.action.action_type} 요청</div>}
@@ -164,12 +164,12 @@ export function PolicyTrace({ run, event, simulated }: { run: Run; event: Event;
             {!!event.rule_policy_ids.length && <p className="evidence-ids">적용 규칙 {event.rule_policy_ids.join(' · ')}</p>}
           </div>
           <div className="trace-card rag-card">
-            <h3>{advice ? (simulated ? 'Policy Advice · 고정 조언' : 'Policy Advice · API 응답') : 'Policy Advice'}
+            <h3>{advice ? (simulated ? 'RAG 판단 · 목 데이터' : 'RAG 판단 · API 응답') : 'RAG 판단'}
               {advice && <span className="policy-tag rag-tag">{decisions[advice.decision]}</span>}</h3>
             <p>{advice?.reason ?? (ragEnabled
-              ? '이 단계의 응답에 Policy Advice가 없습니다. 규칙 엔진 근거에서 실행 조건을 확인하세요.'
+              ? '이 단계의 응답에 RAG 판단이 없습니다. 규칙 엔진 근거에서 실행 조건을 확인하세요.'
               : '이 정책 모드는 RAG를 사용하지 않습니다.')}</p>
-            {advice && <p className="evidence-ids">참조 정책 {advice.policy_ids.length
+            {advice && <p className="evidence-ids">참조 규정 {advice.policy_ids.length
               ? advice.policy_ids.map(id => policy.policies.some(item => item.policy_id === id)
                 ? <a key={id} href={`#policy-${id}`} className="policy-tag rag-tag">{id}</a>
                 : <span key={id} className="policy-tag rag-tag">{id}</span>)
@@ -177,8 +177,8 @@ export function PolicyTrace({ run, event, simulated }: { run: Run; event: Event;
           </div>
         </div>
         <div className="policy-outcome">
-          <div><span>최종 정책 판단</span><strong>{decisions[event.policy_decision]}</strong></div>
-          <div><span>시뮬레이션 처리</span><strong className={eventTone(event)}>{eventResult(event)}</strong></div>
+          <div><span>최종 규정 판단</span><strong>{decisions[event.policy_decision]}</strong></div>
+          <div><span>최종 실행 결과</span><strong className={eventTone(event)}>{eventResult(event)}</strong></div>
         </div>
       </div>
     </section>

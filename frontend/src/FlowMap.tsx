@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { formatData, type Run } from './data';
+import { formatData, formatEntityName, type Run } from './data';
 
 type Company = Node<{ name: string; holdings: string[]; unregistered: boolean; shop: boolean }, 'company'>;
 type Route = {
@@ -9,7 +9,7 @@ type Route = {
 };
 const routeStyles = {
   normal: { color: '#3859de', label: '정상 전송', port: 'high' },
-  violation: { color: '#a05a09', label: '정책 위반', port: 'mid' },
+  violation: { color: '#a05a09', label: '규정 위반', port: 'mid' },
   blocked: { color: '#a62c45', label: '차단 요청', port: 'low' },
 } as const;
 
@@ -105,7 +105,7 @@ function buildGraph(run: Run, showBlocked: boolean) {
   const visibleRoutes = showBlocked ? allRoutes : routes.sort((a, b) => a.step - b.step);
 
   const entities = run.analytics.nodes;
-  const names = new Map(entities.map(entity => [entity.entity_id, entity.name]));
+  const names = new Map(entities.map(entity => [entity.entity_id, formatEntityName(entity.name)]));
   const shops = new Set(entities.filter(entity => entity.entity_type === 'SHOP').map(entity => entity.entity_id));
   const partners = entities.filter(entity => !shops.has(entity.entity_id)).map(entity => entity.entity_id);
   const positions = layoutCompanies([...shops], partners, allRoutes);
@@ -176,13 +176,13 @@ export function FlowMap({ run, step, onSelect, showBlocked }: {
         </ReactFlow>
       </div>
       <div className="graph-footer">
-        <div className="legend"><span><i />정상 전송</span><span><i className="unauthorized" />정책 위반 전송</span>{showBlocked && <span><i className="dashed" />차단된 요청</span>}</div>
+        <div className="legend"><span><i />정상 전송</span><span><i className="unauthorized" />규정 위반 전송</span>{showBlocked && <span><i className="dashed" />차단 요청</span>}</div>
         <details className="transfer-list">
           <summary>경로 목록 · {routes.length}건</summary>
           {routes.length === 0 && <p className="muted">표시할 전송 경로가 없습니다.</p>}
           {!!routes.length && <ul>{routes.map(route => (
             <li key={route.step}><button type="button" onClick={() => onSelect(route.step)} aria-pressed={step === route.step}>
-              <strong>{route.step}단계 · {route.blocked ? '차단' : route.unauthorized ? '정책 위반 전송' : '전송'}</strong>
+              <strong>{route.step}단계 · {route.blocked ? '차단 요청' : route.unauthorized ? '규정 위반 전송' : '정상 전송'}</strong>
               <span>{names.get(route.source) ?? route.source} → {names.get(route.target) ?? route.target}</span>
               <small>{formatData(route.items)}</small>
             </button></li>

@@ -7,9 +7,9 @@ import { ActionTrace, actions, eventResult, eventRoute, eventTone, PolicyTrace }
 export type ResultStage = 'agent' | 'policy' | 'results';
 
 const modeDescriptions: Record<Mode, string> = {
-  AUDIT_ONLY: '실행 전제 조건을 만족하면 정책상 거부된 행동도 가상으로 실행할 수 있습니다.',
-  RULE_ENFORCEMENT: '고객 동의, 업무 목적, 허용 항목을 규칙과 대조합니다.',
-  RAG_ENFORCEMENT: '규칙과 RAG가 모두 허용한 행동을 실행합니다.',
+  AUDIT_ONLY: '위반을 기록합니다. 실행 조건을 충족한 요청은 규정을 위반해도 시뮬레이션에서 실행될 수 있습니다.',
+  RULE_ENFORCEMENT: '고객 동의, 업무 목적, 허용 항목을 규칙과 대조해 위반 요청을 차단합니다.',
+  RAG_ENFORCEMENT: '규칙과 RAG 판단이 모두 허용한 요청을 실행합니다.',
 };
 
 function PolicyComparison({ progress, elapsedMs, source }: { progress: Progress; elapsedMs: number; source: Source }) {
@@ -22,6 +22,7 @@ function PolicyComparison({ progress, elapsedMs, source }: { progress: Progress;
       mode, apiMs, name: modeNames[mode], ...metrics,
       normal: metrics.transfers - metrics.unauthorized,
       ragCalls: run.events.filter(event => event.policy_advice !== null).length,
+      totalSteps: run.state.total_steps,
     }];
   });
   return (
@@ -45,20 +46,20 @@ function PolicyComparison({ progress, elapsedMs, source }: { progress: Progress;
               <Legend />
               <Tooltip cursor={{ fill: '#f3f5fb' }} />
               <Bar dataKey="normal" name="정상 전송" fill="#3859de" />
-              <Bar dataKey="unauthorized" name="정책 위반" fill="#a05a09" />
+              <Bar dataKey="unauthorized" name="규정 위반" fill="#a05a09" />
               <Bar dataKey="blockedTransfers" name="차단 요청" fill="#a62c45" />
             </BarChart>
           </ResponsiveContainer>
         </div>
         <div className="table-scroll" tabIndex={0} aria-label="정책 모드별 위험 지표">
           <table>
-            <thead><tr><th>정책 모드</th><th>완료</th><th>차단</th><th>수신 기업</th><th>정책 위반 전송</th><th>RAG 조언</th>{source === 'api' && <th>API 응답 시간</th>}</tr></thead>
+            <thead><tr><th>정책 모드</th><th>완료</th><th>차단</th><th>수신 기업</th><th>규정 위반 전송</th><th>RAG 검토 단계 수</th>{source === 'api' && <th>API 응답 시간</th>}</tr></thead>
             <tbody>{modes.map(mode => {
               const row = rows.find(item => item.mode === mode);
               return <tr key={mode}><th scope="row">{modeNames[mode]}</th>
                 {row ? <>
                   <td>{row.transfers}건</td><td>{row.blockedTransfers}건</td><td>{row.recipients}곳</td>
-                  <td>{row.unauthorized}건</td><td>{row.ragCalls}단계</td>
+                  <td>{row.unauthorized}건</td><td>{row.ragCalls}/{row.totalSteps}</td>
                   {row.apiMs !== null && <td>{formatDuration(row.apiMs)}</td>}
                 </> : <td colSpan={source === 'api' ? 6 : 5}>실행 실패</td>}
               </tr>;
@@ -76,14 +77,14 @@ function CascadeComparison({ runs, mode, setMode }: { runs: Run[]; mode: Mode; s
   if (!audit || !rules) return null;
   return <section className="panel cascade-comparison" aria-labelledby="cascade-title">
     <div>
-      <h2 id="cascade-title">연쇄 확산 · 감사 모드와 규칙 적용</h2>
+      <h2 id="cascade-title">연쇄 확산 · {modeNames.AUDIT_ONLY}와 {modeNames.RULE_ENFORCEMENT}</h2>
       <p className="muted">모드를 선택하면 아래 경로가 바뀝니다.</p>
     </div>
     {([['AUDIT_ONLY', audit], ['RULE_ENFORCEMENT', rules]] as const).map(([itemMode, item]) => {
       const metrics = riskMetrics(item);
       return <button type="button" aria-pressed={itemMode === mode} key={itemMode} onClick={() => setMode(itemMode)}>
         <strong>{modeNames[itemMode]}</strong>
-        <span><b className="violation">{metrics.unauthorized}건</b> 정책 위반 전송</span>
+        <span><b className="violation">{metrics.unauthorized}건</b> 규정 위반 전송</span>
         <span><b className="blocked">{metrics.blockedTransfers}건</b> 차단 요청</span>
       </button>;
     })}
@@ -115,14 +116,14 @@ export function Results({ runs, run, mode, setMode, source, stage, setStage, pro
         <div><dt>정상 전송</dt><dd>{metrics.transfers - metrics.unauthorized}<span>건</span></dd></div>
         <div className="metric-blocked"><dt>차단 요청</dt><dd>{metrics.blockedTransfers}<span>건</span></dd></div>
         <div><dt>수신 기업</dt><dd>{metrics.recipients}<span>곳</span></dd></div>
-        <div className="metric-violation"><dt>정책 위반 전송</dt><dd>{metrics.unauthorized}<span>건</span></dd></div>
+        <div className="metric-violation"><dt>규정 위반 전송</dt><dd>{metrics.unauthorized}<span>건</span></dd></div>
       </dl>
       <section className="panel graph-panel" aria-labelledby="flow-title">
         <div className="panel-heading graph-heading">
           <div><h2 id="flow-title">개인정보 이동 경로</h2>
-            <p className="muted">화살표를 선택하면 해당 단계의 정책 판단 화면으로 이동합니다.</p></div>
+            <p className="muted">화살표를 선택하면 해당 단계의 규칙·RAG 판단 화면으로 이동합니다.</p></div>
           <label className="switch"><input type="checkbox" checked={showBlocked}
-            onChange={event => setShowBlocked(event.target.checked)} />차단 경로 표시</label>
+            onChange={event => setShowBlocked(event.target.checked)} />차단 요청 표시</label>
         </div>
         <FlowMap run={run} step={event?.step} onSelect={step => { select(step); setStage('policy'); }}
           showBlocked={showBlocked} />

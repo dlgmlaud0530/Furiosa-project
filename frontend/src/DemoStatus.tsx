@@ -33,16 +33,14 @@ export function RunProgress({ progress, elapsedMs, running, source }: {
 
 export function ExecutionEnvironment({ source }: { source: Source }) {
   return <details className="execution-environment panel">
-    <summary><strong>{source === 'mock' ? '목 데이터 · 고정 결과 재생' : '백엔드 API · REST 응답'}</strong>
-      <span>Tool Calling · Thinking 비활성화 · Embedding · RAG 설계</span></summary>
+    <summary><strong>{source === 'mock' ? '목 데이터 · 고정 결과 재생' : '백엔드 API 연결'}</strong>
+      <span>사용 모델 및 기술 구성</span></summary>
     <div className="environment-body">
-      <p className="muted">{source === 'mock'
-        ? '현재는 고정 결과를 재생합니다. 아래 모델과 구성은 프로젝트의 연동 설계 기준입니다.'
-        : '현재 서버의 실행 방식과 모델은 REST 응답에 포함되지 않습니다. 아래 모델과 구성은 프로젝트의 연동 설계 기준입니다.'}</p>
+      <p className="muted">프로젝트 설정 기준입니다. 연결된 서버의 모델과 구성은 자동 확인하지 않습니다.</p>
       <dl>
         <div><dt>Agent · 실행 안내 기준</dt><dd><code>furiosa-ai/EXAONE-4.5-33B-FP8</code><small>단계당 행동 하나 제안 · Tool Calling 기본 · Thinking 비활성화</small></dd></div>
-        <div><dt>RAG · 기본 설정</dt><dd><code>furiosa-ai/Qwen3-Embedding-8B</code><small>질의·정책 벡터화 · Cosine Similarity 검색</small>
-          <code>furiosa-ai/Qwen3-30B-A3B-FP8</code><small>정책 판단과 근거 반환 · Thinking 비활성화</small></dd></div>
+        <div><dt>RAG · 기본 설정</dt><dd><code>furiosa-ai/Qwen3-Embedding-8B</code><small>질의·규정 벡터화 · Cosine Similarity 검색</small>
+          <code>furiosa-ai/Qwen3-30B-A3B-FP8</code><small>규정 판단과 근거 반환 · Thinking 비활성화</small></dd></div>
       </dl>
     </div>
   </details>;
