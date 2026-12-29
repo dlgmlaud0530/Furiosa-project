@@ -5,9 +5,9 @@ export const modes = ['AUDIT_ONLY', 'RULE_ENFORCEMENT', 'RAG_ENFORCEMENT'] as co
 export type Mode = (typeof modes)[number];
 export type Source = 'mock' | 'api';
 export const modeNames: Record<Mode, string> = {
-  AUDIT_ONLY: '감사 모드',
-  RULE_ENFORCEMENT: '규칙 적용',
-  RAG_ENFORCEMENT: '규칙 + RAG',
+  AUDIT_ONLY: '위반 탐지 모드',
+  RULE_ENFORCEMENT: '규칙 기반 차단',
+  RAG_ENFORCEMENT: '규칙 + RAG 기반 차단',
 };
 
 export type Scenario = (typeof fixture.scenarios)[number];
@@ -125,3 +125,5 @@ const dataNames: Record<string, string> = {
 };
 
 export const formatData = (items: string[]) => items.map(item => dataNames[item] ?? item).join(', ');
+
+export const formatEntityName = (name: string) => name.replace(/^가상 (쇼핑몰|배송사|결제사|광고사)$/u, '$1');

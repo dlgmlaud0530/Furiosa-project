@@ -11,7 +11,7 @@ type Stage = 'scenario' | ResultStage;
 const pages: { id: Stage; title: string; description: string }[] = [
   { id: 'scenario', title: '시나리오 선택', description: '어떤 상황에서 개인정보를 처리하는지 읽고 비교를 시작하세요.' },
   { id: 'agent', title: 'Agent 행동', description: '각 단계에서 주어진 상황과 Agent가 선택한 행동을 확인하세요.' },
-  { id: 'policy', title: '규칙·RAG 판단', description: '규칙 엔진이 적용한 기준과 RAG가 참조한 정책을 확인하세요.' },
+  { id: 'policy', title: '규칙·RAG 판단', description: '규칙 엔진이 적용한 기준과 RAG가 참조한 개인정보 처리 규정을 확인하세요.' },
   { id: 'results', title: '결과 비교', description: '정책 모드에 따라 실제로 전송된 경로와 차단된 경로를 비교하세요.' },
 ];
 
@@ -108,7 +108,7 @@ function App() {
             aria-current={stage === item.id ? 'step' : undefined} disabled={item.id !== 'scenario' && (running || !run)}
             onClick={() => setStage(item.id)}><span>{index + 1}</span>{item.title}</button>)}
         </nav>
-        <div className="sidebar-source"><span className="source-dot" />{source === 'mock' ? '목 데이터' : '백엔드 API'}</div>
+        <div className="sidebar-source"><span className="source-dot" />{source === 'mock' ? '목 데이터' : '백엔드 API 연결'}</div>
       </aside>
       <main className="dashboard">
         <header className="page-heading">
@@ -133,7 +133,7 @@ function App() {
                 <select value={source} disabled={running} onChange={event => {
                   setSource(event.target.value === 'api' ? 'api' : 'mock');
                   refreshScenarios();
-                }}><option value="mock">목 데이터</option><option value="api">백엔드 API</option></select>
+                }}><option value="mock">목 데이터</option><option value="api">백엔드 API 연결</option></select>
               </label>
               <button className="primary" disabled={running || loading || !scenario}>
                 {running ? '실행 중…' : '비교 실행 →'}
@@ -164,7 +164,7 @@ function App() {
             </fieldset>}
           </form>
           <details className="policy-preview">
-            <summary>실행 전에 적용 정책 살펴보기</summary>
+            <summary>실행 전에 개인정보 처리 규정 살펴보기</summary>
             <PolicyCatalog />
           </details>
         </> : run && <Results runs={runs} run={run} mode={mode} setMode={setMode} source={source}
