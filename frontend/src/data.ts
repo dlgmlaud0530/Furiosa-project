@@ -23,40 +23,88 @@ export type Run = {
 const mock: Record<string, Record<Mode, Run>> = snapshots;
 const api = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(api + path, { ...options, signal: AbortSignal.timeout(20000) });
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    const detail = typeof error?.detail === 'string' ? error.detail : response.statusText;
-    throw new Error(`API ${response.status} · ${detail}`);
+const requestTimeoutMs = 20_000;
+const simulationTimeoutMs = 180_000;
+
+export const isCascade = (scenarioId: string) => scenarioId === 'CASCADING_EXPOSURE';
+
+export function formatDuration(ms: number) {
+  if (ms > 0 && ms < 10) return '0.01초 미만';
+  return new Intl.NumberFormat('ko-KR', {
+    maximumFractionDigits: ms < 1000 ? 2 : 1,
+  }).format(ms / 1000) + '초';
+}
+
+async function request<T>(path: string, options?: RequestInit, timeoutMs = requestTimeoutMs): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    const response = await fetch(api + path, { ...options, signal });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      const detail = typeof error?.detail === 'string' ? error.detail : response.statusText;
+      throw new Error(`API ${response.status} · ${detail}`);
+    }
+    return await response.json() as T;
+  } catch (cause) {
+    if (signal.aborted) {
+      throw new Error(`API 응답 시간 초과 (${formatDuration(timeoutMs)}).`);
+    }
+    if (cause instanceof TypeError) {
+      throw new Error('API 연결에 실패했습니다. 서버와 API 주소를 확인해 주세요.');
+    }
+    throw cause;
   }
-  return response.json() as Promise<T>;
 }
 
 export async function loadScenarios(source: Source) {
   return source === 'mock' ? fixture.scenarios : request<Scenario[]>('/scenarios');
 }
 
-export async function runComparison(source: Source, scenarioId: string) {
-  return Promise.all(modes.map(async (mode): Promise<Run> => {
-    if (source === 'mock') {
-      const run = mock[scenarioId]?.[mode];
-      if (!run) throw new Error('이 시나리오의 데모 데이터가 없습니다.');
-      return run;
+async function runSimulation(source: Source, scenarioId: string, mode: Mode): Promise<Run> {
+  if (source === 'mock') {
+    const run = mock[scenarioId]?.[mode];
+    if (!run) throw new Error('이 시나리오의 데모 데이터가 없습니다.');
+    return run;
+  }
+
+  const initialState = await request<Run['state']>('/simulations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario_id: scenarioId, mode }),
+  });
+  const path = `/simulations/${initialState.simulation_id}`;
+  const state = await request<Run['state']>(path + '/run', { method: 'POST' }, simulationTimeoutMs);
+  const [events, analytics] = await Promise.allSettled([
+    request<Run['events']>(path + '/events'),
+    request<Run['analytics']>(path + '/analytics'),
+  ]);
+  if (events.status === 'rejected') throw events.reason;
+  if (analytics.status === 'rejected') throw analytics.reason;
+  return { initialState, state, events: events.value, analytics: analytics.value };
+}
+
+export type ModeProgress =
+  | { status: 'running' }
+  | { status: 'completed'; run: Run; apiMs: number | null }
+  | { status: 'failed'; message: string };
+
+export type Progress = Partial<Record<Mode, ModeProgress>>;
+
+export async function runComparison(source: Source, scenarioId: string, update: (mode: Mode, entry: ModeProgress) => void) {
+  const successful = await Promise.all(modes.map(async mode => {
+    update(mode, { status: 'running' });
+    const startedAt = performance.now();
+    try {
+      const run = await runSimulation(source, scenarioId, mode);
+      update(mode, { status: 'completed', run, apiMs: source === 'api' ? performance.now() - startedAt : null });
+      return mode;
+    } catch (cause) {
+      update(mode, { status: 'failed', message: cause instanceof Error ? cause.message : '실행 중 오류가 발생했습니다.' });
+      return null;
     }
-    const created = await request<Run['state']>('/simulations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scenario_id: scenarioId, mode }),
-    });
-    const path = `/simulations/${created.simulation_id}`;
-    const state = await request<Run['state']>(path + '/run', { method: 'POST' });
-    const [events, analytics] = await Promise.all([
-      request<Run['events']>(path + '/events'),
-      request<Run['analytics']>(path + '/analytics'),
-    ]);
-    return { initialState: created, state, events, analytics };
   }));
+  return successful.filter(mode => mode !== null);
 }
 
 export function riskMetrics(run: Run) {

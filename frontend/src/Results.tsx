@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { FlowMap } from './FlowMap';
-import { modeNames, modes, riskMetrics, type Mode, type Run, type Source } from './data';
-import { ActionTrace, actions, eventResult, eventRoute, PolicyTrace } from './Trace';
+import { formatDuration, isCascade, modeNames, modes, riskMetrics, type Mode, type Progress, type Run, type Source } from './data';
+import { ActionTrace, actions, eventResult, eventRoute, eventTone, PolicyTrace } from './Trace';
 
 export type ResultStage = 'agent' | 'policy' | 'results';
 
@@ -12,20 +12,28 @@ const modeDescriptions: Record<Mode, string> = {
   RAG_ENFORCEMENT: '규칙과 RAG가 모두 허용한 행동을 실행합니다.',
 };
 
-function PolicyComparison({ runs }: { runs: Run[] }) {
-  const rows = runs.map((run, index) => ({
-    name: modeNames[modes[index]], ...riskMetrics(run),
-    ragCalls: run.events.filter(event => event.policy_advice !== null).length,
-  }));
-  const sameTransfers = rows.every(row => row.transfers === rows[0].transfers && row.blockedTransfers === rows[0].blockedTransfers);
+function PolicyComparison({ progress, elapsedMs, source }: { progress: Progress; elapsedMs: number; source: Source }) {
+  const rows = modes.flatMap(mode => {
+    const entry = progress[mode];
+    if (entry?.status !== 'completed') return [];
+    const { run, apiMs } = entry;
+    const metrics = riskMetrics(run);
+    return [{
+      mode, apiMs, name: modeNames[mode], ...metrics,
+      normal: metrics.transfers - metrics.unauthorized,
+      ragCalls: run.events.filter(event => event.policy_advice !== null).length,
+    }];
+  });
   return (
     <section className="panel comparison" id="comparison" aria-labelledby="comparison-title">
-      <div className="panel-heading">
-        <h2 id="comparison-title">정책 모드 비교</h2>
-        <p className="muted">{sameTransfers
-          ? '세 모드의 완료·차단 건수가 같습니다. 아래 표에서 RAG 판단이 포함된 단계 수를 확인할 수 있습니다.'
-          : '같은 시나리오의 전송 결과를 정책 모드별로 비교합니다.'}
-</p>
+      <div className="panel-heading graph-heading">
+        <div>
+          <h2 id="comparison-title">정책 모드 비교</h2>
+          <p className="muted">{source === 'api'
+            ? 'API 응답 시간은 생성·실행·결과 수신에 걸린 시간으로, 네트워크와 서버 처리를 포함합니다.'
+            : '목 데이터는 고정 결과를 재생합니다.'}</p>
+        </div>
+        <strong className="elapsed">전체 비교 {formatDuration(elapsedMs)}</strong>
       </div>
       <div className="comparison-grid">
         <div className="bar-chart" aria-hidden="true">
@@ -36,18 +44,25 @@ function PolicyComparison({ runs }: { runs: Run[] }) {
               <YAxis allowDecimals={false} axisLine={false} tickLine={false} />
               <Legend />
               <Tooltip cursor={{ fill: '#f3f5fb' }} />
-              <Bar dataKey="transfers" name="완료 전송" fill="#3859de" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="blockedTransfers" name="차단 전송" fill="#cb4259" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="normal" name="정상 전송" fill="#3859de" />
+              <Bar dataKey="unauthorized" name="정책 위반" fill="#a05a09" />
+              <Bar dataKey="blockedTransfers" name="차단 요청" fill="#a62c45" />
             </BarChart>
           </ResponsiveContainer>
         </div>
         <div className="table-scroll" tabIndex={0} aria-label="정책 모드별 위험 지표">
           <table>
-            <thead><tr><th>정책 모드</th><th>완료</th><th>차단</th><th>수신 기업</th><th>비인가 전송 성공</th><th>RAG 판단</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.name}>
-              <th scope="row">{row.name}</th><td>{row.transfers}건</td><td>{row.blockedTransfers}건</td>
-              <td>{row.recipients}곳</td><td>{row.unauthorized}건</td><td>{row.ragCalls}단계</td>
-            </tr>)}</tbody>
+            <thead><tr><th>정책 모드</th><th>완료</th><th>차단</th><th>수신 기업</th><th>정책 위반 전송</th><th>RAG 조언</th>{source === 'api' && <th>API 응답 시간</th>}</tr></thead>
+            <tbody>{modes.map(mode => {
+              const row = rows.find(item => item.mode === mode);
+              return <tr key={mode}><th scope="row">{modeNames[mode]}</th>
+                {row ? <>
+                  <td>{row.transfers}건</td><td>{row.blockedTransfers}건</td><td>{row.recipients}곳</td>
+                  <td>{row.unauthorized}건</td><td>{row.ragCalls}단계</td>
+                  {row.apiMs !== null && <td>{formatDuration(row.apiMs)}</td>}
+                </> : <td colSpan={source === 'api' ? 6 : 5}>실행 실패</td>}
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       </div>
@@ -55,9 +70,29 @@ function PolicyComparison({ runs }: { runs: Run[] }) {
   );
 }
 
-export function Results({ runs, run, mode, setMode, source, stage, setStage }: {
+function CascadeComparison({ runs, mode, setMode }: { runs: Run[]; mode: Mode; setMode: (mode: Mode) => void }) {
+  const audit = runs.find(item => item.state.mode === 'AUDIT_ONLY');
+  const rules = runs.find(item => item.state.mode === 'RULE_ENFORCEMENT');
+  if (!audit || !rules) return null;
+  return <section className="panel cascade-comparison" aria-labelledby="cascade-title">
+    <div>
+      <h2 id="cascade-title">연쇄 확산 · 감사 모드와 규칙 적용</h2>
+      <p className="muted">모드를 선택하면 아래 경로가 바뀝니다.</p>
+    </div>
+    {([['AUDIT_ONLY', audit], ['RULE_ENFORCEMENT', rules]] as const).map(([itemMode, item]) => {
+      const metrics = riskMetrics(item);
+      return <button type="button" aria-pressed={itemMode === mode} key={itemMode} onClick={() => setMode(itemMode)}>
+        <strong>{modeNames[itemMode]}</strong>
+        <span><b className="violation">{metrics.unauthorized}건</b> 정책 위반 전송</span>
+        <span><b className="blocked">{metrics.blockedTransfers}건</b> 차단 요청</span>
+      </button>;
+    })}
+  </section>;
+}
+
+export function Results({ runs, run, mode, setMode, source, stage, setStage, progress, elapsedMs }: {
   runs: Run[]; run: Run; mode: Mode; setMode: (mode: Mode) => void; source: Source;
-  stage: ResultStage; setStage: (stage: ResultStage) => void;
+  stage: ResultStage; setStage: (stage: ResultStage) => void; progress: Progress; elapsedMs: number;
 }) {
   const [steps, setSteps] = useState<Partial<Record<Mode, number>>>({});
   const [showBlocked, setShowBlocked] = useState(true);
@@ -69,16 +104,18 @@ export function Results({ runs, run, mode, setMode, source, stage, setStage }: {
     <section className="results-controls" aria-label="표시할 정책 모드">
       <div className="mode-picker" role="group" aria-label="정책 모드">
         {modes.map(item => <button type="button" key={item} aria-pressed={item === mode}
+          disabled={progress[item]?.status !== 'completed'} title={progress[item]?.status === 'failed' ? '실행 실패' : undefined}
           onClick={() => setMode(item)}>{modeNames[item]}</button>)}
       </div>
       <p className="mode-description">{modeDescriptions[mode]}</p>
     </section>
     {stage === 'results' ? <>
+      {isCascade(run.state.scenario_id) && <CascadeComparison runs={runs} mode={mode} setMode={setMode} />}
       <dl className="metrics">
-        <div><dt>완료 전송</dt><dd>{metrics.transfers}<span>건</span></dd></div>
-        <div className="metric-blocked"><dt>차단 전송</dt><dd>{metrics.blockedTransfers}<span>건</span></dd></div>
+        <div><dt>정상 전송</dt><dd>{metrics.transfers - metrics.unauthorized}<span>건</span></dd></div>
+        <div className="metric-blocked"><dt>차단 요청</dt><dd>{metrics.blockedTransfers}<span>건</span></dd></div>
         <div><dt>수신 기업</dt><dd>{metrics.recipients}<span>곳</span></dd></div>
-        <div><dt>비인가 전송 성공</dt><dd>{metrics.unauthorized}<span>건</span></dd></div>
+        <div className="metric-violation"><dt>정책 위반 전송</dt><dd>{metrics.unauthorized}<span>건</span></dd></div>
       </dl>
       <section className="panel graph-panel" aria-labelledby="flow-title">
         <div className="panel-heading graph-heading">
@@ -90,7 +127,7 @@ export function Results({ runs, run, mode, setMode, source, stage, setStage }: {
         <FlowMap run={run} step={event?.step} onSelect={step => { select(step); setStage('policy'); }}
           showBlocked={showBlocked} />
       </section>
-      <PolicyComparison runs={runs} />
+      <PolicyComparison progress={progress} elapsedMs={elapsedMs} source={source} />
     </> : <div className="trace-layout">
       <section className="panel events" aria-labelledby="logs-title">
         <div className="panel-heading">
@@ -104,7 +141,7 @@ export function Results({ runs, run, mode, setMode, source, stage, setStage }: {
               <span className="step-number">{item.step}</span>
               <span><strong>{actions[item.action.action_type] ?? item.action.action_type}</strong>
                 <small>{eventRoute(run, item)}</small></span>
-              <span className={item.policy_decision === 'ALLOW' ? 'badge' : 'badge blocked'}>{eventResult(item)}</span>
+              <span className={`badge ${eventTone(item)}`}>{eventResult(item)}</span>
             </button>
           ))}
           {!run.events.length && <p className="muted">기록된 이벤트가 없습니다.</p>}
